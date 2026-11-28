@@ -149,7 +149,7 @@ interface Editing {
   stage:      TimelineStage
   label:      string
   where:      string
-  current:    StepTime | null
+  current?:    StepTime | null
 }
 
 export default function StopTimesPanel({
@@ -193,7 +193,7 @@ export default function StopTimesPanel({
       .then((rows) => { if (!cancelled) setTrips(rows ?? []) }).catch(() => {})
       .finally(() => { if (!cancelled) setLoaded(true) })
     return () => { cancelled = true }
-  }, [fetchTimeline])
+  }, [bookingId, staff, fetchTimeline])
   // An arrival or a driver's tap lands while the page is open.
   useLiveTable(['live:bookings'], () => { fetchTimeline().then((rows) => setTrips(rows ?? [])).catch(() => {}) })
 
