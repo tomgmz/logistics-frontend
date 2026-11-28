@@ -75,6 +75,7 @@ const ACTIONABLE_TYPES = new Set([
   "booking.driver_call_reminder",
   "booking.late_start_driver",
   "booking.late_start_staff",
+  "booking.driver_unfit_staff",
   "booking.proof_missing_staff",
   "driver.emergency",
   "driver.report",
@@ -195,6 +196,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     driver_call_reminder:  "Call time in 1 hour",
     late_start_driver:     "Your delivery has not started",
     late_start_staff:      "Delivery not started",
+    driver_unfit_staff:    "Driver not fit to drive",
     proof_missing_staff:   "Proof of delivery missing",
   },
   window: {

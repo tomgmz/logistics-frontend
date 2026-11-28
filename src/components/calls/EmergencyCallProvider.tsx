@@ -11,6 +11,7 @@ import { emergencyCallService, type IncomingCall } from '@/lib/services/emergenc
 import { useRingtone, useTitleFlash, useElapsed } from './callHooks'
 import { CallAlert, CallCircleButton } from './CallAlert'
 import { MapPointLink } from '@/components/map/LocationMapModal'
+import { maskedQuery } from '@/lib/masked-id'
 
 /**
  * The driver's in-app emergency call, on the staff side.
@@ -42,7 +43,7 @@ interface ActiveCall {
 function reportHref(role: string | undefined, reportId: string | null): string | null {
   if (!reportId) return null
   const base = role === 'operations_manager' ? '/operations_admin/reports' : '/admin/reports'
-  return `${base}?report=${encodeURIComponent(reportId)}`
+  return `${base}${maskedQuery('report', reportId)}`
 }
 
 function errorMessage(e: unknown, fallback: string): string {

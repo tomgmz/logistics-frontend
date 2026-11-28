@@ -5,6 +5,7 @@ import Pagination from '@/components/ui/Pagination'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { useLinkedAccountSearch } from '@/lib/masked-id'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Users, UserPlus,
@@ -583,9 +584,9 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
   // The IT Administrator's staff live on their own tab of their page.
   const tabs = TABS
 
-  // A notification can open this page on one account: ?search=<email>
-  // ("Email not delivered" links here).
-  const linkedSearch = useSearchParams().get('search') ?? ''
+  // A notification can open this page on one account: ?account=<masked email>
+  // ("Email not delivered" links here; older links carry ?search=<email>).
+  const linkedSearch = useLinkedAccountSearch(useSearchParams())
 
   // Opens on All Users: every client and driver account at once.
   const [activeTab,        setActiveTab]        = useState<TabValue>(archive ? 'archived' : 'all')

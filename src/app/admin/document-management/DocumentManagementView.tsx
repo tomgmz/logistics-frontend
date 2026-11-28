@@ -59,7 +59,8 @@ import { Button } from '@/components/ui/untitled/button'
 import type { DateRange } from '@/components/ui/untitled/date-range-picker'
 import { useTablePageSize } from '@/lib/hooks/useTablePageSize'
 import { useServerTable } from '@/lib/hooks/useServerTable'
-import { bookingQuery } from '@/lib/booking-url'
+import { bookingQuery, bookingUrlKey, useResolvedBookingKey } from '@/lib/booking-url'
+import { maskId, unmaskId, useTidyIdParam } from '@/lib/masked-id'
 import { TruncatedText } from '@/components/ui/TruncatedText'
 import { Tip } from '@/components/ui/tooltip'
 
@@ -101,7 +102,8 @@ type ViewMode = 'table' | 'grid'
 type Nav =
   | { level: 'root'; only?: 'clients' }
   | { level: 'client';  clientId: string }
-  | { level: 'booking'; bookingId: string }
+  /** bookingKey is what the address carries: the booking number (202611-00193), or an older link's id. */
+  | { level: 'booking'; bookingKey: string }
   | { level: 'fleet' }
   | { level: 'vehicle'; truckId: string }
   /** Every archived document, across all folders: the only place they are listed (2026-11-08). */
@@ -141,11 +143,13 @@ function navFrom(p: URLSearchParams): Nav {
   // open the client's bookings; ?review=1 (Awaiting review, removed
   // 2026-11-27) opens the top.
   const contract = p.get('contract')
-  if (booking) return { level: 'booking', bookingId: booking }
-  if (contract) return { level: 'client', clientId: contract }
-  if (vehicle) return { level: 'vehicle', truckId: vehicle }
+  // Client and vehicle folders carry a masked code (lib/masked-id.ts); an older
+  // link's raw id still opens. 'none' (No client on record) passes through.
+  if (booking) return { level: 'booking', bookingKey: booking }
+  if (contract) return { level: 'client', clientId: unmaskId('client', contract) ?? contract }
+  if (vehicle) return { level: 'vehicle', truckId: unmaskId('vehicle', vehicle) ?? vehicle }
   if (p.get('archived') === '1') return { level: 'archived' }
-  if (client) return { level: 'client', clientId: client }
+  if (client) return { level: 'client', clientId: unmaskId('client', client) ?? client }
   if (p.get('fleet') === '1') return { level: 'fleet' }
   return p.get('show') === 'clients' ? { level: 'root', only: 'clients' } : { level: 'root' }
 }
@@ -153,12 +157,17 @@ function navFrom(p: URLSearchParams): Nav {
 function navQuery(n: Nav): string {
   switch (n.level) {
     case 'root':    return n.only === 'clients' ? '?show=clients' : ''
-    case 'client':  return `?client=${encodeURIComponent(n.clientId)}`
-    case 'booking': return `?booking=${encodeURIComponent(n.bookingId)}`
+    case 'client':  return `?client=${encodeURIComponent(maskId('client', n.clientId))}`
+    case 'booking': return `?booking=${encodeURIComponent(n.bookingKey)}`
     case 'fleet':   return '?fleet=1'
-    case 'vehicle': return `?vehicle=${encodeURIComponent(n.truckId)}`
+    case 'vehicle': return `?vehicle=${encodeURIComponent(maskId('vehicle', n.truckId))}`
     case 'archived': return '?archived=1'
   }
+}
+
+/** A booking folder row's address: its number, never the internal id (user 2026-11-16). */
+function bookingNav(f: { id: string | null; name: string | null }): Nav {
+  return { level: 'booking', bookingKey: bookingUrlKey({ booking_id: f.id ?? '', reference_number: f.name }) }
 }
 
 const pick = (v: FilterValues, field: string) => v.find((r) => r.field === field && r.op === 'is')?.value
@@ -211,6 +220,9 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   const router       = useRouter()
   const searchParams = useSearchParams()
   const portal       = pathname?.split('/')[1] ?? 'admin'
+  // An older link's raw client/vehicle id is rewritten to its code.
+  useTidyIdParam('client',  'client',  searchParams?.get('client'))
+  useTidyIdParam('vehicle', 'vehicle', searchParams?.get('vehicle'))
   const { canCreate, canDelete, canExport } = useModuleAccess()
 
   // The top of the library: Fleet for the Fleet Manager, else every folder.
@@ -243,7 +255,16 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
 
   // The open booking's own folder row: its reference, status and client.
   const [bookingInfo, setBookingInfo] = useState<DocumentFolder | null>(null)
-  const bookingIdOpen = nav.level === 'booking' ? nav.bookingId : null
+  // The number in the address → the booking (same account check as opening it;
+  // an older id link is rewritten to the number). undefined while looking it up.
+  const bookingResolved = useResolvedBookingKey(nav.level === 'booking' ? nav.bookingKey : null)
+  const bookingIdOpen = nav.level === 'booking' ? bookingResolved ?? null : null
+  // Not found or not this account's: the hook said so; go back to the top.
+  useEffect(() => {
+    if (nav.level === 'booking' && bookingResolved === null) router.replace(`${libraryPath}${navQuery(home)}`)
+  }, [nav.level, bookingResolved, router, libraryPath, home])
+  // Files of a booking wait for its id, so the list never runs unfiltered.
+  const filesReady = nav.level !== 'booking' || !!bookingIdOpen
   useEffect(() => {
     setBookingInfo(null)
     if (!bookingIdOpen) return
@@ -292,7 +313,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   useEffect(() => {
     if (!search || !FULL_REF.test(search)) return
     const hit = bookingMatches.find((b) => (b.name ?? '').toLowerCase() === search.toLowerCase())
-    if (hit?.id) go({ level: 'booking', bookingId: hit.id })
+    if (hit?.id) go(bookingNav(hit))
   }, [search, bookingMatches, go])
 
   // ── File rows (a booking, a vehicle, or the archived list) ──
@@ -341,7 +362,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   const filters: DocumentFilters = useMemo(() => ({
     search:        search || undefined,
     types:         types.length ? types : undefined,
-    booking_id:    nav.level === 'booking' ? nav.bookingId : undefined,
+    booking_id:    nav.level === 'booking' ? bookingIdOpen ?? undefined : undefined,
     truck_id:      nav.level === 'vehicle' ? nav.truckId : undefined,
     group:         nav.level === 'vehicle' ? 'fleet' : undefined,
     date_from:     dateRange?.from,
@@ -349,7 +370,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
     // Archived documents are listed in the Archive module only.
     archived:      nav.level === 'archived' ? 'only' : 'hide',
     sort,
-  }), [search, types, nav, dateRange, sort])
+  }), [search, types, nav, bookingIdOpen, dateRange, sort])
 
   // Any filter change goes back to the first page.
   const filterKey = JSON.stringify(filters)
@@ -358,6 +379,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   const reqId = useRef(0)
   const load = useCallback(async (quiet = false) => {
     if (!isFiles) return
+    if (!filesReady) { setLoading(true); return }
     const id = ++reqId.current
     try {
       if (!quiet) setLoading(true)
@@ -373,7 +395,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
     } finally {
       if (id === reqId.current && !quiet) setLoading(false)
     }
-  }, [isFiles, filters, page, PAGE_SIZE])
+  }, [isFiles, filesReady, filters, page, PAGE_SIZE])
 
   useEffect(() => { void load() }, [load])
 
@@ -383,7 +405,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
     fetchDocuments(filters, page, PAGE_SIZE)
       .then((res) => setDocs((prev) => withFreshLinks(prev, res.data)))
       .catch(() => {})
-  }, isFiles)
+  }, isFiles && filesReady)
 
   const reloadAll = useCallback((quiet = false) => {
     void loadTop()
@@ -576,7 +598,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   // Enter in the search box opens the first matching booking (or folder).
   const openFirst = () => {
     const firstBooking = bookingMatches[0]
-    if (firstBooking?.id) return go({ level: 'booking', bookingId: firstBooking.id })
+    if (firstBooking?.id) return go(bookingNav(firstBooking))
     const r = folders[0]
     if (!r) return
     if (nav.level === 'fleet') { if (r.id) go({ level: 'vehicle', truckId: r.id }); return }
@@ -983,7 +1005,7 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
                           const isBooking = nav.level === 'client' || r.kind === 'booking'
                           const isFleet   = r.kind === 'fleet'
                           const to: Nav = isFleet ? { level: 'fleet' }
-                            : isBooking ? { level: 'booking', bookingId: r.id ?? '' }
+                            : isBooking ? bookingNav(r)
                             : { level: 'client', clientId: r.id ?? 'none' }
                           const name = isFleet ? 'Fleet' : r.name ?? (isBooking ? 'Booking' : 'No client on record')
                           const sub  = isFleet ? 'Fleet'

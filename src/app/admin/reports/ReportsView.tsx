@@ -3,6 +3,7 @@
 import TableEmptyState from '@/components/ui/TableEmptyState'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { unmaskId, useTidyIdParam } from '@/lib/masked-id'
 import { Siren, ChevronRight } from 'lucide-react'
 
 import {
@@ -74,7 +75,10 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
 // sits under its own Suspense boundary.
 function ReportDeepLink({ onFocus }: { onFocus: (id: string) => void }) {
   const searchParams = useSearchParams()
-  const focusId = searchParams.get('report')
+  // A masked code (or an older link's raw id, rewritten to the code).
+  const raw     = searchParams.get('report')
+  const focusId = unmaskId('report', raw)
+  useTidyIdParam('report', 'report', raw)
   const openedRef = useRef<string | null>(null)
   useEffect(() => {
     if (focusId && openedRef.current !== focusId) {

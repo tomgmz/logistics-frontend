@@ -3,6 +3,7 @@
 import TableEmptyState from '@/components/ui/TableEmptyState'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import FilterBar from '@/components/ui/FilterBar'
+import { maskedQuery } from '@/lib/masked-id'
 import { TableCard } from '@/components/ui/untitled/table-card'
 import { ArrowUpRight, Ban, CalendarClock, ClipboardCheck, FileWarning, Gauge, Settings2, Wrench } from 'lucide-react'
 import { useRouter } from 'next/navigation'
@@ -14,7 +15,7 @@ import { ROLE_ROUTES } from '@/constants/roles'
 import type { MaintenanceReason, MaintenanceTruck, Truck } from '@/app/types/truck.types'
 import { incidentLabel, type DriverReport } from '@/app/types/driver-report.types'
 import { adminFetchMaintenancePage, adminUpdateTruck, flaggedBookingNotice } from '@/lib/services/admin/trucks.service'
-import { BLOWBAGETS_ITEMS } from '@/lib/blowbagets'
+import { VEHICLE_BLOWBAGETS_ITEMS } from '@/lib/blowbagets'
 import BlowbagetsInspectionModal from './BlowbagetsInspectionModal'
 import RecordServiceModal from './RecordServiceModal'
 import { fmtDay, fmtKm } from './maintenance-ui'
@@ -122,7 +123,7 @@ const FOCUS_ROW = 'bg-[#4df9ed]/10 shadow-[inset_3px_0_0_#4df9ed]'
 function failedItems(t: MaintenanceTruck): string[] {
   const i = t.latest_inspection
   if (!i || i.passed) return []
-  return BLOWBAGETS_ITEMS.filter((it) => !i.items?.[it.key]).map((it) => it.label)
+  return VEHICLE_BLOWBAGETS_ITEMS.filter((it) => !i.items?.[it.key]).map((it) => it.label)
 }
 
 function fmtSince(iso: string | null): string {
@@ -558,7 +559,7 @@ export default function MaintenanceTab({
         replaceClose={reportsBase && viewReport ? (
           <button
             type="button"
-            onClick={() => router.push(`${reportsBase}?report=${encodeURIComponent(viewReport.report_id)}`)}
+            onClick={() => router.push(`${reportsBase}${maskedQuery('report', viewReport.report_id)}`)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[#4df9ed] bg-[#4df9ed]/[0.19] px-4 py-2 text-sm font-bold text-[#4df9ed] transition hover:bg-[#4df9ed]/30 active:scale-95"
           >
             <ArrowUpRight size={15} /> View in Reports

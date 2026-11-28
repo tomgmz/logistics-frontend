@@ -29,7 +29,9 @@ export type BlowbagetsKey =
   | 'battery' | 'lights' | 'oil' | 'water' | 'brakes'
   | 'air' | 'gas' | 'engine' | 'tires' | 'self'
 
-export type BlowbagetsItems = Record<BlowbagetsKey, boolean>
+// Self is the driver's, answered at Start Navigation (2026-11-28): only older
+// inspections carry it.
+export type BlowbagetsItems = Record<Exclude<BlowbagetsKey, 'self'>, boolean> & { self?: boolean }
 
 // Legacy per-booking inspection snapshot, still present on bookings recorded
 // before BLOWBAGETS moved onto the vehicle.
@@ -121,7 +123,7 @@ export type ClientDocumentType =
 /** One step's time at a stop. `proof` = the photo confirmation (the finish). */
 export interface StepTime {
   at:         string
-  source:     'driver' | 'staff' | 'proof'
+  source:     'driver' | 'staff' | 'proof' | 'office'
   corrected?: boolean
   note?:      string | null
   /** The phone's clock was changed between the tap and its sync, so the time
@@ -158,7 +160,7 @@ export interface TimelineTrip {
   stops:        TimelineStop[]
 }
 
-export type TimelineStage = 'arrived' | 'started' | 'finished'
+export type TimelineStage = 'arrived' | 'started' | 'finished' | 'proof'
 
 export interface ClientBookingDocument {
   doc_key:     string

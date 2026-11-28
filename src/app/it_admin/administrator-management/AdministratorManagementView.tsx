@@ -5,6 +5,7 @@ import Pagination from '@/components/ui/Pagination'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { useState, useEffect, useCallback, type ReactNode } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { unmaskId, useLinkedAccountSearch, useTidyIdParam } from '@/lib/masked-id'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   ShieldCheck as ShieldCheckIcon, UserPlus,
@@ -347,9 +348,13 @@ export default function AdministratorManagementView({ archive }: {
   const searchParams = useSearchParams()
   // A password-reset notification deep-links here as ?tab=password-resets&request=…
   const deepLinkTab    = searchParams.get('tab')
-  const focusRequestId = searchParams.get('request')
-  // "Email not delivered" opens the directory on that account: ?search=<email>
-  const linkedSearch   = searchParams.get('search') ?? ''
+  // A masked code (or an older link's raw id, rewritten to the code).
+  const rawRequest     = searchParams.get('request')
+  const focusRequestId = unmaskId('request', rawRequest)
+  useTidyIdParam('request', 'request', rawRequest)
+  // "Email not delivered" / "Account locked" / "signed out for safety" open the
+  // directory on that account: ?account=<masked email> (older links ?search=<email>).
+  const linkedSearch   = useLinkedAccountSearch(searchParams)
 
   const [section,          setSection]          = useState<ModuleSection>(
     archive ? 'directory'

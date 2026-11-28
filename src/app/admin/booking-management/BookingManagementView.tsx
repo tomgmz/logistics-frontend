@@ -109,6 +109,7 @@ import {
   TEAL_BUTTON_CLASS,
   TEAL_BUTTON_STYLE,
   CrewCard,
+  type SelfCheck,
   SLIM_TEAL_BUTTON_CLASS,
   type CrewSummary,
 } from './BookingDetailParts'
@@ -647,6 +648,7 @@ function AssignmentPanel({
     helper:       savedHelperName,
     vehicle:      truckLabel.replace(' · ', ', '),
     vendorName:   vendorLabel,
+    selfCheck:    selfCheckOf(detail),
   }
   const bigButton = (
     <button
@@ -1056,6 +1058,17 @@ function CodingNotice({ flag, plate }: { flag: CodingFlag; plate: string }) {
       </div>
     </div>
   )
+}
+
+/** BLOWBAGETS Self for the crew card: the driver's answer at Start Navigation (2026-11-28). */
+function selfCheckOf(d: BookingDetail): SelfCheck {
+  return {
+    at:        d.driver_self_check_at ?? null,
+    name:      d.driver_self_check_name ?? null,
+    unfitAt:   d.driver_unfit_at ?? null,
+    unfitName: d.driver_unfit_name ?? null,
+    started:   ['in_transit', 'delivered', 'completed', 'failed'].includes(String(d.status)),
+  }
 }
 
 // Read-only view of a BLOWBAGETS inspection that was recorded against the booking
@@ -2063,6 +2076,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   })()
   // ── Progress steps ───────────────────────────────────────────────────────
   const isOpsOrAdmin = roleView === 'admin' || roleView === 'operations_manager'
+  if (crewSummary && detail) crewSummary.selfCheck = selfCheckOf(detail)
   const crewLine = crewSummary ? [crewSummary.vehicle, crewSummary.driver].filter(Boolean).join(' · ') || null : null
   const dropoffCounts = {
     total:  sortedStops.length,

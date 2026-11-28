@@ -26,6 +26,7 @@ import {
 import { motion, useReducedMotion } from 'framer-motion'
 
 import { PALETTE } from '@/lib/palette'
+import { formatDateTime } from '@/components/transactions/transaction-format'
 import { ToggleBox } from '@/components/ui/accordion'
 import { FileViewButton } from '@/components/ui/FileViewer'
 import { Tip, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -508,6 +509,40 @@ export interface CrewSummary {
   helper?:       string | null
   vehicle:       string | null
   vendorName?:   string | null
+  /**
+   * BLOWBAGETS Self (2026-11-28): the driver's own "fit to drive", answered in
+   * the app at Start Navigation. The vehicle inspection covers the other nine.
+   */
+  selfCheck?:    SelfCheck | null
+}
+
+export interface SelfCheck {
+  at:        string | null
+  name:      string | null
+  unfitAt:   string | null
+  unfitName: string | null
+  /** The delivery has started (a start from an older app asks nothing). */
+  started:   boolean
+}
+
+/** "Self (driver): Fit to drive, Juan Cruz, Nov 29 7:58 AM" — or not fit / waiting. */
+function SelfCheckLine({ check }: { check: SelfCheck }) {
+  const when = (iso: string) => formatDateTime(iso)
+  // A "not fit" that came after the last "fit" stands (and the other way round).
+  const unfitLast = !!check.unfitAt && (!check.at || Date.parse(check.unfitAt) > Date.parse(check.at))
+  const [tone, text] = unfitLast
+    ? [PALETTE.red, `Not fit to drive: ${check.unfitName ?? 'the driver'}, ${when(check.unfitAt!)}. The delivery did not start; replace the driver or call them.`]
+    : check.at
+      ? [PALETTE.green, `Fit to drive: ${check.name ?? 'the driver'}, ${when(check.at)}`]
+      : check.started
+        ? ['#818181', 'Not confirmed (the driver’s app is an older version)']
+        : ['#818181', 'The driver confirms this when starting navigation']
+  return (
+    <div className="flex items-start gap-2 text-sm leading-snug">
+      <span className="shrink-0 font-bold text-white">Self (BLOWBAGETS):</span>
+      <span className="min-w-0 break-words font-semibold" style={{ color: tone }}>{text}</span>
+    </div>
+  )
 }
 
 /**
@@ -561,6 +596,7 @@ export function CrewCard({ crew, showDetail = false, children, extra }: {
       {crew.vendor && crew.vendorName && (
         <p className="text-xs font-bold text-[#818181]">Vendor: {crew.vendorName}</p>
       )}
+      {crew.selfCheck && <SelfCheckLine check={crew.selfCheck} />}
       {extra}
       {children}
     </div>

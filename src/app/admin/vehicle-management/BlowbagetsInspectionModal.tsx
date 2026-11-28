@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Check, ClipboardCheck, X } from 'lucide-react'
+import { Check, ClipboardCheck, Lock, X } from 'lucide-react'
 
-import { BLOWBAGETS_ITEMS, toBlowbagetsItems } from '@/lib/blowbagets'
+import { BLOWBAGETS_ITEMS, VEHICLE_BLOWBAGETS_ITEMS, toBlowbagetsItems } from '@/lib/blowbagets'
 import {
   adminFetchTruckInspections,
   adminRecordTruckInspection,
@@ -25,6 +25,10 @@ import { useFormGuard } from '@/lib/hooks/useFormGuard'
  * inspection replaces it. Every item must be ticked to pass — leaving any item
  * unticked records a failure and takes the vehicle out of the selectable pool
  * until it passes a re-check.
+ *
+ * Self, the last S, is locked: it is the driver's own fitness, so the driver
+ * answers it at Start Navigation and the vehicle passes on the other nine
+ * (user 2026-11-28).
  *
  * The odometer is not taken here. It has its own Update Odometer action, so a
  * re-check (for example before a paused multi-trip run resumes) needs no reading.
@@ -62,8 +66,8 @@ export default function BlowbagetsInspectionModal({
   // inspectors on one truck at once would each record over the other.
   const lock = useRecordLock({ type: 'truck', id: truck?.truck_id ?? null })
 
-  const doneCount = BLOWBAGETS_ITEMS.filter((it) => checked[it.key]).length
-  const total     = BLOWBAGETS_ITEMS.length
+  const doneCount = VEHICLE_BLOWBAGETS_ITEMS.filter((it) => checked[it.key]).length
+  const total     = VEHICLE_BLOWBAGETS_ITEMS.length
   const willPass  = doneCount === total
 
   // Each time a different vehicle is opened, start from a blank checklist — a
@@ -128,7 +132,7 @@ export default function BlowbagetsInspectionModal({
       title={willPass ? 'Approve vehicle?' : 'Record failed inspection?'}
       description={truck
         ? willPass
-          ? `All ${total} BLOWBAGETS items passed. ${truck.plate_number} will be cleared for the Operations Manager to assign.`
+          ? `All ${total} vehicle items passed. ${truck.plate_number} will be cleared for the Operations Manager to assign. The driver confirms Self when starting navigation.`
           : `${total - doneCount} of ${total} items were left unticked. ${truck.plate_number} will be recorded as failed, taken out of service, and blocked from assignment until it passes a re-check.`
         : undefined}
       confirmLabel={busy ? 'Recording…' : willPass ? 'Approve' : 'Record fail'}
@@ -185,7 +189,8 @@ export default function BlowbagetsInspectionModal({
               <div className="flex items-center justify-between">
                 <p className="text-[11px] text-white/45 leading-snug pr-3">
                   Tick every item you physically inspected and found sound. Anything left unticked
-                  records a fault and blocks the vehicle from being assigned.
+                  records a fault and blocks the vehicle from being assigned. Self is the driver's,
+                  confirmed in the app when they start navigation.
                 </p>
                 <span
                   className="shrink-0 text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md border"
@@ -202,6 +207,24 @@ export default function BlowbagetsInspectionModal({
               <ul className="space-y-1.5">
                 {BLOWBAGETS_ITEMS.map((it) => {
                   const on = !!checked[it.key]
+                  if (it.byDriver) return (
+                    <li key={it.key}>
+                      <div
+                        aria-disabled="true"
+                        className="w-full flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left opacity-60 cursor-not-allowed"
+                        style={{ borderColor: 'rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.20)' }}
+                      >
+                        <span className="shrink-0 w-5 h-5 rounded-md border border-white/20 flex items-center justify-center text-white/50">
+                          <Lock size={11} strokeWidth={2.5} />
+                        </span>
+                        <span className="shrink-0 w-4 text-center text-[12px] font-black text-white/40">{it.letter}</span>
+                        <span className="flex flex-col min-w-0">
+                          <span className="text-sm font-semibold text-white/75">{it.label}</span>
+                          <span className="text-[10px] text-white/45">Confirmed by the driver in the app when they start navigation</span>
+                        </span>
+                      </div>
+                    </li>
+                  )
                   return (
                     <li key={it.key}>
                       <button
@@ -277,7 +300,7 @@ export default function BlowbagetsInspectionModal({
                   <ul className="space-y-1.5">
                     {history.slice(0, 5).map((row) => {
                       const who    = inspectorName(row)
-                      const failed = BLOWBAGETS_ITEMS.filter((it) => !row.items[it.key])
+                      const failed = VEHICLE_BLOWBAGETS_ITEMS.filter((it) => !row.items[it.key])
                       return (
                         <li
                           key={row.inspection_id}

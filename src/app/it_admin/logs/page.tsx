@@ -2,6 +2,7 @@
 
 import TableEmptyState from '@/components/ui/TableEmptyState'
 import { ScrollText } from 'lucide-react'
+import { unmaskId, useTidyIdParam } from '@/lib/masked-id'
 import Pagination from '@/components/ui/Pagination'
 import { useLivePending } from '@/lib/hooks/useLiveTable'
 import NewEntriesBar from '@/components/ui/NewEntriesBar'
@@ -411,9 +412,11 @@ export default function LogsPage() {
   // 2026-11-26; the Issues tab here was removed.
   const [issueFilter, setIssueFilter] = useState<{ issue_id: string; label: string } | null>(() => {
     const p = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
-    const id = p?.get('issue')
-    return id && /^[0-9a-f-]{36}$/i.test(id) ? { issue_id: id, label: p?.get('issue_label') || 'this issue' } : null
+    // A masked code, or an older link's raw id.
+    const id = unmaskId('issue', p?.get('issue'))
+    return id ? { issue_id: id, label: p?.get('issue_label') || 'this issue' } : null
   })
+  useTidyIdParam('issue', 'issue', typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('issue') : null)
 
   // The switch in each table's filter row (Figma: System Logs | Audit Logs).
   const switcher = (

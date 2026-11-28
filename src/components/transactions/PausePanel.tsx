@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
+import { maskedQuery } from '@/lib/masked-id'
 import Link from 'next/link'
 import { PauseCircle } from 'lucide-react'
 import { CARD_TOGGLE, ToggleBox } from '@/components/ui/accordion'
@@ -160,7 +161,7 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
   if (!open && past.length === 0 && !canPause) return null
 
   const reportHref = (reportId: string) =>
-    `${REPORTS_PATH[role] ?? '/admin/reports'}?report=${encodeURIComponent(reportId)}`
+    `${REPORTS_PATH[role] ?? '/admin/reports'}${maskedQuery('report', reportId)}`
 
   async function pause(note: string) {
     if (!reason) return

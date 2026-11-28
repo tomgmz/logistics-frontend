@@ -43,7 +43,8 @@ const ORANGE = PALETTE.orange
  * the last one completes the drop-off.
  *
  * Staff with edit rights can fill in a missing arrival or start, or correct
- * one, with a reason — the original stays in the audit log. The client sees the
+ * one, with a reason (and the picked-up / delivered time of a stop the office
+ * recorded itself, 2026-11-28) — the original stays in the audit log. The client sees the
  * same times, without the office's notes.
  *
  * Renders nothing until a trip has at least one time on it.
@@ -87,6 +88,23 @@ function normalized(t: StopTimes): Required<StopTimes> {
 }
 
 const hasAny = (t: StopTimes) => Object.values(t).some(Boolean)
+
+/**
+ * A step's label. A pick-up or delivery the office recorded for the driver has
+ * no photo, so it never reads "proof sent" (user 2026-11-28).
+ */
+function labelFor(key: Step, label: string, v: StepTime | null): string {
+  if (key !== 'proof' || v?.source !== 'office') return label
+  const base = label.replace(/\s*\(proof[^)]*\)$/i, '').replace(/^Proof of pickup$/i, 'Picked up')
+  return `${base} (recorded by the office, no photo)`
+}
+
+/**
+ * The office may fill in or correct arrived / started / finished, and the
+ * picked-up / delivered time only where it recorded that itself (no photo);
+ * a driver's photo time is the record.
+ */
+const canEditStep = (key: Step, v: StepTime | null) => key !== 'proof' || v?.source === 'office'
 
 /** "1 h 5 min", "40 min" between two step times; null when either is missing. */
 function span(from: StepTime | null, to: StepTime | null): string | null {
@@ -377,9 +395,10 @@ function StopBlock({ title, subtitle, note, steps, times, workLabel, canEdit, al
           {note && <p className="text-xs font-semibold text-white/75">{note}</p>}
         </div>
         <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 m-0">
-          {steps.map(([key, label]) => {
+          {steps.map(([key, rawLabel]) => {
             const v = t[key]
-            const editable = canEdit && key !== 'proof'
+            const label = labelFor(key, rawLabel, v)
+            const editable = canEdit && canEditStep(key, v)
             const notRecorded = !v && key === 'finished' && !!t.proof
             return (
               <div key={key} className="contents">
@@ -432,10 +451,11 @@ function StopBlock({ title, subtitle, note, steps, times, workLabel, canEdit, al
         {note && <p className="text-[11px] font-semibold text-white/75">{note}</p>}
       </div>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 m-0">
-        {steps.map(([key, label]) => {
+        {steps.map(([key, rawLabel]) => {
           const v = t[key]
+          const label = labelFor(key, rawLabel, v)
           // The proof is the photo confirmation: never edited here.
-          const editable = canEdit && key !== 'proof'
+          const editable = canEdit && canEditStep(key, v)
           // Confirmed by an app version that had no "finished" step.
           const notRecorded = !v && key === 'finished' && !!t.proof
           return (
@@ -550,7 +570,7 @@ function EditStopTime({ bookingId, editing, onClose, onSaved }: {
         <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3">
           {editing.current && (
             <p className="text-[12px]" style={{ color: MUTED }}>
-              Now: {formatDateTime(editing.current.at)} ({editing.current.source === 'staff' ? 'set by the office' : 'from the driver’s phone'})
+              Now: {formatDateTime(editing.current.at)} ({editing.current.source === 'staff' ? 'set by the office' : editing.current.source === 'office' ? 'recorded by the office for the driver' : 'from the driver’s phone'})
             </p>
           )}
           <div>

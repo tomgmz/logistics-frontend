@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { unmaskId } from '@/lib/masked-id'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
@@ -407,7 +408,8 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     if (wanted !== 'messages' && wanted !== 'tickets') return
     setOpen(true)
     setTab(wanted)
-    const conversationId = params.get('conversation')
+    // A masked code (or an older link's raw id); the address drops it below.
+    const conversationId = unmaskId('conversation', params.get('conversation'))
     if (conversationId) { setShowEarlier(true); void openConversation(conversationId) }
     params.delete('chat')
     params.delete('conversation')

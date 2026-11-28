@@ -1,4 +1,5 @@
 import { getApiUrl } from '@/lib/api/api-url'
+import { maskId } from '@/lib/masked-id'
 import proxyApi, { initCsrf } from '@/lib/api/auth.api'
 import type { PagedResponse, PageRequest } from '@/lib/hooks/useServerTable'
 
@@ -236,5 +237,6 @@ export function helpTabFromUrl(url: string): HelpTab | null {
 
 /** Where the client's messages open from outside the portal (e.g. /messages, a push tap). */
 export function clientMessagesHref(conversationId?: string): string {
-  return `/client/dashboard?chat=messages${conversationId ? `&conversation=${encodeURIComponent(conversationId)}` : ''}`
+  // The address carries the masked code, never the raw id (2026-11-28).
+  return `/client/dashboard?chat=messages${conversationId ? `&conversation=${encodeURIComponent(maskId('conversation', conversationId))}` : ''}`
 }

@@ -37,6 +37,12 @@ export interface BookingDetail {
 
   schedule_date:  string
   call_time:      string
+  /** BLOWBAGETS Self, answered by the driver at Start Navigation (2026-11-28). */
+  driver_self_check_at?:   string | null
+  driver_self_check_name?: string | null
+  /** The driver said they were not fit to drive; the start was refused. */
+  driver_unfit_at?:        string | null
+  driver_unfit_name?:      string | null
   // When operations wants the driver at the pickup point; null = call_time.
   driver_call_time?: string | null
   // Its day (booking day or the day before); null = the booking day.
