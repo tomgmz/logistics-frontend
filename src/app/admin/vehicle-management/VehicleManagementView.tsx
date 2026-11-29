@@ -69,7 +69,7 @@ import { useRecordLock, useRecordLocks } from '@/lib/hooks/useRecordLock'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import RecordLockBanner, { RecordLockBadge } from '@/components/ui/RecordLockBanner'
-import { type RowAction } from '@/components/ui/RowActionMenu'
+import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
 import { appToast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { formatPlateNumber, plateError } from '@/lib/validation/plate'
@@ -170,11 +170,14 @@ function VehicleDetailsModal({
   truck,
   onClose,
   onUpdate,
+  onRestore,
 }: {
   truck:    Truck | null
   onClose:  () => void
   /** Offered only when the viewer may edit and the vehicle is not archived. */
   onUpdate?: (t: Truck) => void
+  /** Offered only for an archived vehicle, to a viewer with Manage All. */
+  onRestore?: (t: Truck) => void
 }) {
   return (
     <AnimatePresence>
@@ -314,6 +317,16 @@ function VehicleDetailsModal({
                   style={{ background: 'var(--color-cyan)' }}
                 >
                   Update Details
+                </button>
+              )}
+              {onRestore && truck.status === 'archived' && (
+                <button
+                  type="button"
+                  onClick={() => onRestore(truck)}
+                  className="px-4 py-2 rounded-lg text-sm font-bold text-black"
+                  style={{ background: 'var(--color-cyan)' }}
+                >
+                  Restore
                 </button>
               )}
             </div>
@@ -1195,7 +1208,11 @@ export default function VehicleManagementView({ archive }: {
                           <td>
                             <div className="flex items-center justify-end gap-1.5">
                               <RecordLockBadge holder={truckLocks.get(t.truck_id)} />
-                              <ChevronRight size={18} className="text-[#818181]" aria-hidden />
+                              {/* Archived rows get the 3-dot menu (View Details / Restore);
+                                  current rows open Maintenance on click. */}
+                              {archive
+                                ? <RowActionMenu brightText label={`Actions for ${t.plate_number}`} heading={t.plate_number} actions={rowActions(t)} />
+                                : <ChevronRight size={18} className="text-[#818181]" aria-hidden />}
                             </div>
                           </td>
                         </tr>
@@ -1252,6 +1269,15 @@ export default function VehicleManagementView({ archive }: {
               }
               setViewTruck(null)
               openEdit(t)
+            }
+          : undefined}
+        onRestore={canDelete
+          ? (t) => {
+              if (truckLocks.has(t.truck_id)) {
+                appToast.info(`${truckLocks.get(t.truck_id)} is editing this vehicle.`, { action: 'truck-locked', entityId: t.truck_id })
+                return
+              }
+              handleRestoreClick(t)
             }
           : undefined}
       />
