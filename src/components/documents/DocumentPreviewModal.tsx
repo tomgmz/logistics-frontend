@@ -7,6 +7,7 @@ import { X, Download, MapPinOff } from 'lucide-react'
 
 import { FilePreview } from '@/components/ui/FileViewer'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
+import { BodyPortal } from '@/components/layout/ReusableModal'
 
 import { formatDateTime } from '@/app/utils/timeFormat'
 import { roleLabel } from '@/lib/roles'
@@ -60,11 +61,15 @@ export default function DocumentPreviewModal({
 }) {
   useBodyScrollLock(!!doc)
 
+  // Portaled to <body>: declared inside the module page, whose frame has a
+  // transform, `fixed inset-0` was sized to the page area instead of the
+  // screen, so the preview slid under the sidebar and off-centre.
   return (
+    <BodyPortal>
     <AnimatePresence>
       {doc && (
         <motion.div
-          className="fixed inset-0 z-[55] flex items-center justify-center bg-black/70 p-2 sm:p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-2 sm:p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -203,5 +208,6 @@ export default function DocumentPreviewModal({
         </motion.div>
       )}
     </AnimatePresence>
+    </BodyPortal>
   )
 }

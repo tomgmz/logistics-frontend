@@ -14,7 +14,7 @@ import { FieldError, errorBorder } from "@/components/ui/FieldError";
  */
 const noopSubscribe = () => () => {};
 
-function BodyPortal({ children }: { children: ReactNode }) {
+export function BodyPortal({ children }: { children: ReactNode }) {
   // false on the server, true in the browser — without a setState-in-effect.
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
   return mounted ? createPortal(children, document.body) : null;
