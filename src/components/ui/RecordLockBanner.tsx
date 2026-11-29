@@ -1,5 +1,6 @@
 'use client'
 
+import { createPortal } from 'react-dom'
 import { Lock, PauseCircle } from 'lucide-react'
 import type { RecordLock } from '@/lib/hooks/useRecordLock'
 import { Tip } from '@/components/ui/tooltip'
@@ -40,21 +41,43 @@ export default function RecordLockBanner({
   }
 
   if (lock.status === 'paused') {
-    return (
+    // Drawn in a portal on top of everything (modals go up to z-[100]; the
+    // signing-out overlay at z-[200] stays above). Inline, it sat behind an
+    // open modal's backdrop and the frozen modal had no way out. Any click or
+    // key press also resumes by itself (useRecordLock).
+    if (typeof document === 'undefined') return null
+    const stop = (e: React.SyntheticEvent) => e.stopPropagation()
+    return createPortal(
       <div
-        role="status"
-        className={`flex items-center gap-2.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs text-white/70 ${className}`}
+        role="alertdialog"
+        aria-live="assertive"
+        aria-label="Editing paused"
+        // Portal events still bubble through the React tree: keep a click here
+        // from reaching a modal backdrop's close handler.
+        // That also hides this press from the hook's window listener, so resume
+        // here directly ("Click anywhere" includes the bar itself).
+        onClick={stop}
+        onMouseDown={stop}
+        onPointerDown={(e) => { e.stopPropagation(); lock.resume() }}
+        style={{ pointerEvents: 'auto', WebkitBackdropFilter: 'blur(8px)', backdropFilter: 'blur(8px)' }}
+        className="fixed z-[150] inset-x-4 top-[max(1rem,env(safe-area-inset-top))] sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 sm:w-[min(560px,calc(100vw-2rem))] flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-lg border border-[var(--color-cyan)]/30 bg-[#0b1220]/95 px-3 py-2.5 text-xs text-white/80 shadow-2xl"
       >
-        <PauseCircle size={15} className="shrink-0" />
-        <p className="flex-1">Editing paused after inactivity so others can work on this {noun}.</p>
+        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+          <PauseCircle size={15} className="mt-0.5 shrink-0 text-[var(--color-cyan)]" />
+          <p>
+            Editing paused after inactivity so others can work on this {noun}.{' '}
+            <span className="text-white/60">Click anywhere to continue.</span>
+          </p>
+        </div>
         <button
           type="button"
           onClick={lock.resume}
-          className="shrink-0 rounded-md border border-[var(--color-cyan)]/40 px-2.5 py-1 font-bold text-[var(--color-cyan)] hover:bg-[var(--color-cyan)]/10"
+          className="shrink-0 self-end sm:self-auto rounded-md border border-[var(--color-cyan)]/40 px-2.5 py-1 font-bold text-[var(--color-cyan)] [@media(hover:hover)]:hover:bg-[var(--color-cyan)]/10"
         >
           Resume editing
         </button>
-      </div>
+      </div>,
+      document.body,
     )
   }
 
