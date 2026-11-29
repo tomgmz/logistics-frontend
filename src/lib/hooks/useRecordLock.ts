@@ -18,8 +18,7 @@ import { lockService, type LockType, type LockView } from '@/lib/services/lock.s
  *  - held → heartbeat every 20s (server TTL is 60s, so a dead tab frees the
  *    record within a minute).
  *  - no keyboard/mouse activity for `idleMs` → release and go `paused`, so an
- *    abandoned tab does not keep colleagues out. The next click/key/touch
- *    re-acquires by itself; "Resume" does the same explicitly.
+ *    abandoned tab does not keep colleagues out. "Resume" re-acquires.
  *  - closes / tab hides for good → release.
  *
  * Whenever the lock is (re)gained after someone else wrote to the record, the
@@ -188,26 +187,14 @@ export function useRecordLock({
     return () => window.clearInterval(timer)
   }, [active, type, id, idleMs, tryAcquire, set])
 
-  // Activity tracking for the idle release. Activity while `paused` takes the
-  // lock back by itself (the Google Docs / Confluence pattern): the Resume
-  // button can sit behind an open modal's backdrop, so it must never be the
-  // only way out. If someone else took the record meanwhile, the answer comes
-  // back as `locked`; if they wrote to it, `onStale` reloads first.
-  const tryAcquireRef = useRef(tryAcquire)
-  tryAcquireRef.current = tryAcquire
+  // Activity tracking for the idle release.
   useEffect(() => {
     if (!active) return
-    const bump = () => {
-      lastActivity.current = Date.now()
-      if (statusRef.current === 'paused') {
-        set('acquiring')
-        void tryAcquireRef.current()
-      }
-    }
+    const bump = () => { lastActivity.current = Date.now() }
     const events = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }))
     return () => events.forEach((e) => window.removeEventListener(e, bump))
-  }, [active, set])
+  }, [active])
 
   // Someone took or released this record's lock, or wrote to it.
   useEffect(() => {
