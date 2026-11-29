@@ -162,7 +162,7 @@ function detailsOf(t: MaintenanceTruck, reason: MaintenanceReason): string {
       details = svc ? `Due ${fmtDay(svc.due_date)} or at ${fmtKm(svc.due_km)} · now ${fmtKm(t.odometer_km)}` : ''
       break
     case 'service_schedule_missing':
-      details = t.service_interval_km == null || t.service_interval_months == null
+      details = t.service_interval_km == null
         ? 'Enter the service interval'
         : t.last_service_at == null ? 'Enter the last service' : 'Enter the current odometer'
       break

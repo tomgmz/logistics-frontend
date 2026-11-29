@@ -32,7 +32,7 @@ import {
   breakdownLabel,
   bookingNote,
 } from './vehicle-ui'
-import { assignedDriverName, needsReinspection, type Truck, type MaintenanceTruck, type CreateTruckInput, type UpdateTruckInput } from '@/app/types/truck.types'
+import { assignedDriverName, needsReinspection, serviceMonthsLabel, type Truck, type MaintenanceTruck, type CreateTruckInput, type UpdateTruckInput } from '@/app/types/truck.types'
 import type { TruckModel } from '@/app/types/truck-model'
 import {
   adminFetchTrucksPaginated,
@@ -96,7 +96,7 @@ type FormMode    = 'create' | 'edit' | null
 
 /** A message per field, shown under it. */
 type VehicleFormErrors = Partial<Record<
-  'plate' | 'registration' | 'driver' | 'odometer' | 'intervalKm' | 'intervalMonths' | 'lastServiceAt' | 'lastServiceKm',
+  'plate' | 'registration' | 'driver' | 'odometer' | 'intervalKm' |'lastServiceAt' | 'lastServiceKm',
   string
 >>
 type ConfirmKind = 'save' | 'archive' | 'restore' | null
@@ -110,7 +110,6 @@ interface TruckFormState {
   // Odometer + routine service schedule (strings while typing).
   odometer_km:              string
   service_interval_km:      string
-  service_interval_months:  string
   last_service_at:          string
   last_service_odometer_km: string
   /** `YYYY-MM-DD`, last day the registration is valid. */
@@ -125,7 +124,6 @@ function emptyForm(): TruckFormState {
     assigned_driver_id: '',
     odometer_km:              '',
     service_interval_km:      '',
-    service_interval_months:  '',
     last_service_at:          '',
     last_service_odometer_km: '',
     registration_expiry:      '',
@@ -142,7 +140,6 @@ function truckToForm(t: Truck): TruckFormState {
     assigned_driver_id: t.assigned_driver_id ?? '',
     odometer_km:              numStr(t.odometer_km),
     service_interval_km:      numStr(t.service_interval_km),
-    service_interval_months:  numStr(t.service_interval_months),
     last_service_at:          t.last_service_at ?? '',
     last_service_odometer_km: numStr(t.last_service_odometer_km),
     registration_expiry:      t.registration_expiry ?? '',
@@ -151,12 +148,6 @@ function truckToForm(t: Truck): TruckFormState {
 
 function formsEqual(a: TruckFormState, b: TruckFormState): boolean {
   return (Object.keys(a) as (keyof TruckFormState)[]).every((k) => a[k] === b[k])
-}
-
-/** Whole months 1–60, or null. */
-function parseMonths(raw: string): number | null {
-  const n = parseKm(raw)
-  return n != null && n >= 1 && n <= 60 ? n : null
 }
 
 function fmtDate(iso: string | null | undefined): string {
@@ -275,8 +266,8 @@ function VehicleDetailsModal({
                   )}
                 </DetailRow>
                 <DetailRow label="Service every">
-                  {truck.service_interval_km != null && truck.service_interval_months != null
-                    ? `${truck.service_interval_km.toLocaleString()} km or ${truck.service_interval_months} months`
+                  {truck.service_interval_km != null
+                    ? `${truck.service_interval_km.toLocaleString()} km or ${serviceMonthsLabel()}`
                     : <span className="text-white/35">Not set</span>}
                 </DetailRow>
                 <DetailRow label="Last service">
@@ -715,7 +706,6 @@ export default function VehicleManagementView({ archive }: {
     const needBaseline  = isCreate || !editingTruck?.last_service_at
     const odo           = parseKm(form.odometer_km)
     const everyKm       = parseKm(form.service_interval_km)
-    const everyMonths   = parseMonths(form.service_interval_months)
     const lastKm        = parseKm(form.last_service_odometer_km)
 
     // Registration: required for a new vehicle; on an older one it is asked for
@@ -733,12 +723,9 @@ export default function VehicleManagementView({ archive }: {
     if (needOdometer && (isCreate || form.odometer_km.trim()) && odo == null) {
       errs.odometer = 'Enter the current odometer in whole kilometres.'
     }
-    const intervalTouched = isCreate || form.service_interval_km.trim() || form.service_interval_months.trim()
+    const intervalTouched = isCreate || form.service_interval_km.trim()
     if (intervalTouched && (everyKm == null || everyKm < 100)) {
       errs.intervalKm = 'Enter the kilometres (at least 100).'
-    }
-    if (intervalTouched && everyMonths == null) {
-      errs.intervalMonths = 'Enter the months (1 to 60).'
     }
     const baselineTouched = needBaseline && (isCreate || form.last_service_at || form.last_service_odometer_km.trim())
     if (baselineTouched) {
@@ -812,7 +799,6 @@ export default function VehicleManagementView({ archive }: {
           odometer_km:              parseKm(form.odometer_km)!,
           odometer_photo_url,
           service_interval_km:      parseKm(form.service_interval_km)!,
-          service_interval_months:  parseMonths(form.service_interval_months)!,
           last_service_at:          form.last_service_at,
           last_service_odometer_km: parseKm(form.last_service_odometer_km)!,
           registration_expiry:      form.registration_expiry,
@@ -832,10 +818,8 @@ export default function VehicleManagementView({ archive }: {
         // Schedule: intervals whenever given; the baseline and first odometer
         // only while the vehicle has none (after that they move through Record
         // Service and the delivery readings).
-        const everyKm     = parseKm(form.service_interval_km)
-        const everyMonths = parseMonths(form.service_interval_months)
-        if (everyKm != null)     body.service_interval_km     = everyKm
-        if (everyMonths != null) body.service_interval_months = everyMonths
+        const everyKm = parseKm(form.service_interval_km)
+        if (everyKm != null) body.service_interval_km = everyKm
         if (!editingTruck?.last_service_at && form.last_service_at) {
           body.last_service_at          = form.last_service_at
           body.last_service_odometer_km = parseKm(form.last_service_odometer_km)!
@@ -1552,27 +1536,18 @@ export default function VehicleManagementView({ archive }: {
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-white/35">km</span>
                       </div>
                       <span className="text-[11px] text-white/40">or</span>
-                      <div className="relative">
-                        <input
-                          value={form.service_interval_months}
-                          onChange={(e) => setForm((f) => ({ ...f, service_interval_months: e.target.value }))}
-                          inputMode="numeric"
-                          placeholder="e.g. 3"
-                          className={`${inputCls} mt-0 pr-16 font-mono tabular-nums ${errorBorder(fieldErrors.intervalMonths)}`}
-                          aria-invalid={!!fieldErrors.intervalMonths}
-                        />
-                        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-white/35">months</span>
+                      {/* Fixed for every vehicle, so it is shown, not asked. */}
+                      <div className="text-sm text-white/70 whitespace-nowrap">
+                        {serviceMonthsLabel()}
                       </div>
                     </div>
-                    {(fieldErrors.intervalKm || fieldErrors.intervalMonths) && (
+                    {fieldErrors.intervalKm && (
                       <div className="grid grid-cols-[1fr_auto_1fr] gap-2">
                         <FieldError>{fieldErrors.intervalKm}</FieldError>
-                        <span />
-                        <FieldError>{fieldErrors.intervalMonths}</FieldError>
                       </div>
                     )}
                     <p className="text-[10px] text-white/25 mt-1">
-                      Whichever comes first. An overdue vehicle cannot be assigned until its service is recorded.
+                      Whichever comes first. The month is the same for every vehicle. An overdue vehicle cannot be assigned until its service is recorded.
                     </p>
                   </div>
 

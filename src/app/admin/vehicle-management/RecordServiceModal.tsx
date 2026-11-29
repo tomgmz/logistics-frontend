@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Wrench, X } from 'lucide-react'
 
-import type { Truck } from '@/app/types/truck.types'
+import { serviceMonthsLabel, type Truck } from '@/app/types/truck.types'
 import { adminRecordTruckService, adminUploadFleetPhoto } from '@/lib/services/admin/trucks.service'
 import { useRecordLock } from '@/lib/hooks/useRecordLock'
 import RecordLockBanner from '@/components/ui/RecordLockBanner'
@@ -17,7 +17,7 @@ import { FieldError, errorBorder } from '@/components/ui/FieldError'
 import DatePicker from '@/components/ui/DatePicker'
 
 /**
- * Log a routine service. Restarts both counters (km and months) from the
+ * Log a routine service. Restarts both counters (km and month) from the
  * service's date and odometer, which is what takes an overdue vehicle off the
  * Maintenance tab and lets it be assigned again.
  */
@@ -100,7 +100,6 @@ export default function RecordServiceModal({
   }
 
   const everyKm     = truck?.service_interval_km
-  const everyMonths = truck?.service_interval_months
   // Closing after typing anything asks first (user 2026-11-27). The date and
   // odometer open prefilled, so they count only once changed.
   const dirty = date !== phToday()
@@ -139,7 +138,7 @@ export default function RecordServiceModal({
                     <h2 className="text-sm font-bold text-white">Record service</h2>
                     <p className="text-[11px] text-white/45 truncate">
                       <span className="font-mono">{truck.plate_number}</span>
-                      {everyKm && everyMonths ? ` · every ${everyKm.toLocaleString()} km or ${everyMonths} months` : ''}
+                      {everyKm ? ` · every ${everyKm.toLocaleString()} km or ${serviceMonthsLabel()}` : ''}
                     </p>
                   </div>
                 </div>
@@ -212,8 +211,8 @@ export default function RecordServiceModal({
         title="Record service?"
         description={truck
           ? `${truck.plate_number} serviced on ${fmtDay(date)} at ${fmtKm(parseKm(km))}. ` +
-            (everyKm && everyMonths
-              ? `The next service will be due in ${everyKm.toLocaleString()} km or ${everyMonths} months, whichever comes first.`
+            (everyKm
+              ? `The next service will be due in ${everyKm.toLocaleString()} km or ${serviceMonthsLabel()}, whichever comes first.`
               : 'Set a service interval on the vehicle to track the next one.')
           : undefined}
         confirmLabel={busy ? 'Saving…' : 'Record'}

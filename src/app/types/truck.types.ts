@@ -54,9 +54,10 @@ export interface Truck {
   // lock — a paired driver on leave must not strand the vehicle.
   assigned_driver_id?: string | null
   assigned_driver?:    AssignedDriver | null
-  // Routine service: every N km or N months since the last service, whichever
-  // comes first. Entered per vehicle — there is no default.
+  // Routine service: every N km (entered per vehicle) or every
+  // SERVICE_INTERVAL_MONTHS (fixed) since the last service, whichever comes first.
   service_interval_km?:      number | null
+  /** Always SERVICE_INTERVAL_MONTHS from a current server; read the constant instead. */
   service_interval_months?:  number | null
   /** `YYYY-MM-DD` */
   last_service_at?:          string | null
@@ -209,9 +210,20 @@ export interface MaintenanceTruck extends Truck {
   open_reports:        DriverReport[]
 }
 
+/**
+ * Months between routine services, the same for every vehicle and not entered
+ * (user 2026-11-29). Mirrors SERVICE_INTERVAL_MONTHS in
+ * logistics-backend/src/lib/service-schedule.ts.
+ */
+export const SERVICE_INTERVAL_MONTHS = 1
+
+/** "1 month" / "3 months". */
+export function serviceMonthsLabel(): string {
+  return `${SERVICE_INTERVAL_MONTHS} ${SERVICE_INTERVAL_MONTHS === 1 ? 'month' : 'months'}`
+}
+
 export interface TruckScheduleInput {
   service_interval_km?:      number
-  service_interval_months?:  number
   last_service_at?:          string
   last_service_odometer_km?: number
 }
