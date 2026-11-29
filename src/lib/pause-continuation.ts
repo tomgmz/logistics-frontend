@@ -56,6 +56,6 @@ export function pausedPlanState(
 export function continuationDayLabel(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number)
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
-    timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
+    timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric',
   })
 }

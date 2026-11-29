@@ -1079,7 +1079,7 @@ function BlowbagetsRecord({ check }: { check: BlowbagetsCheck }) {
   const failed = BLOWBAGETS_ITEMS.filter((it) => !check.items[it.key])
   const when = (() => {
     const d = new Date(check.checked_at)
-    return Number.isNaN(d.getTime()) ? check.checked_at : d.toLocaleString()
+    return Number.isNaN(d.getTime()) ? check.checked_at : d.toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
   })()
 
   return (

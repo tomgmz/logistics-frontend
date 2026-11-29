@@ -273,7 +273,7 @@ export function DateRangePicker({ value, onChange, label = 'Select Date', classN
   className?: string
 }) {
   const { locale } = useLocale()
-  const fmt = useDateFormatter({ month: 'short', day: 'numeric', year: 'numeric' })
+  const fmt = useDateFormatter({ month: 'long', day: 'numeric', year: 'numeric' })
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<RangeValue | null>(null)
   const [focusedValue, setFocusedValue] = useState<DateValue | null>(null)
@@ -317,7 +317,7 @@ export function DateRangePicker({ value, onChange, label = 'Select Date', classN
       <AriaGroup className="max-md:w-full">
         {/* The table format's grey "Select Date" block (Figma 3234:594). */}
         <AriaButton className={cn(
-          'ff-sc relative inline-flex h-[38px] 3xl:h-[44px] max-md:w-full max-md:justify-start cursor-pointer items-center justify-center gap-1.5 3xl:gap-2 whitespace-nowrap rounded-[10px] border px-3 3xl:px-3.5 text-[15px] 3xl:text-[18px] outline-[#4df9ed] transition focus-visible:outline-2 focus-visible:outline-offset-2',
+          'ff-sc relative inline-flex min-h-[38px] md:h-[38px] 3xl:h-[44px] max-md:w-full max-md:justify-start max-md:py-1.5 max-md:text-left cursor-pointer items-center justify-center gap-1.5 3xl:gap-2 md:whitespace-nowrap rounded-[10px] border px-3 3xl:px-3.5 text-[15px] 3xl:text-[18px] outline-[#4df9ed] transition focus-visible:outline-2 focus-visible:outline-offset-2',
           value ? 'border-[#4df9ed] bg-[#4df9ed]/[0.12] text-[#4df9ed]' : 'border-[#343434] bg-[#2a2828] text-white [@media(hover:hover)]:hover:bg-[#343232]',
         )}>
           <CalendarIcon className={cn('size-5 3xl:size-[22px] shrink-0', value ? 'text-[#4df9ed]' : 'text-white')} />

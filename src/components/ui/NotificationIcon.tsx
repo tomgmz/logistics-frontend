@@ -335,7 +335,7 @@ function NotifDetailModal({
               >
                 <span className="font-bold text-white/60">Received:</span>
                 <span className="text-white/85">
-                  {new Date(n.created_at).toLocaleString()} ({timeAgo(n.created_at)})
+                  {new Date(n.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })} ({timeAgo(n.created_at)})
                 </span>
                 <span className="font-bold text-white/60">Subject:</span>
                 <span className="text-white/85 break-words">{n.title}</span>

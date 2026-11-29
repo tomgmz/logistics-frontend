@@ -94,7 +94,7 @@ function fullName(r: PasswordResetRequest): string {
 /** "Oct 22, 2026, 9:41 AM" in Philippine time. */
 function requestedAt(iso: string): string {
   return new Date(iso).toLocaleString('en-PH', {
-    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
   })
 }
 

@@ -29,7 +29,7 @@ import type { HistoryItem } from '@/lib/services/admin/transaction-history.servi
  * never resubmitted.
  */
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 // Snapshot dates and times are bare Postgres values ("2026-10-25", "10:00:00").
 // Formatted by hand: Safari will not parse a date-only string with no zone.

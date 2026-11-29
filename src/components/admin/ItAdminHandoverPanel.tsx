@@ -12,7 +12,7 @@ import { useLiveTable } from '@/lib/hooks/useLiveTable'
 /** A moment as a Manila date, e.g. "Nov 23, 2026, 3:15 PM". */
 function formatPh(iso: string) {
   return new Date(iso).toLocaleString('en-US', {
-    timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric',
+    timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   })
 }

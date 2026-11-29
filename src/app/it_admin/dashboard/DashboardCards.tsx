@@ -94,6 +94,7 @@ export function StatCards({ o }: { o: LogisticsOverview }) {
 // ── Delivery Statistics ─────────────────────────────────────────────────────
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 /** "Nov 24" (week), "Nov" or "2026" from a YYYY-MM-DD bucket start (no Date parsing). */
 function bucketLabel(start: string, period: LogisticsPeriod) {
@@ -104,7 +105,7 @@ function bucketLabel(start: string, period: LogisticsPeriod) {
 /** The tooltip's heading: which week, month or year the bar is. */
 function bucketTitle(start: string, period: LogisticsPeriod) {
   const [y, m, d] = start.split('-').map(Number)
-  return period === 'annually' ? String(y) : period === 'weekly' ? `Week of ${MONTHS[m - 1]} ${d}, ${y}` : `${MONTHS[m - 1]} ${y}`
+  return period === 'annually' ? String(y) : period === 'weekly' ? `Week of ${MONTHS_FULL[m - 1]} ${d}, ${y}` : `${MONTHS_FULL[m - 1]} ${y}`
 }
 
 const PERIODS: readonly LogisticsPeriod[] = ['weekly', 'monthly', 'annually']

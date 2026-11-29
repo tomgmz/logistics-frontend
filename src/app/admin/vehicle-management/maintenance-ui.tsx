@@ -29,7 +29,7 @@ export function phToday(): string {
 export function fmtDay(day: string | null | undefined): string {
   if (!day) return '—'
   const d = new Date(`${day}T00:00:00`)
-  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString()
+  return Number.isNaN(d.getTime()) ? day : d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
 export const inputCls =

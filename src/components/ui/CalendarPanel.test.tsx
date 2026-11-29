@@ -26,7 +26,7 @@ describe('CalendarPanel: month and year choosers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'March 2040' }))
     expect(screen.getByRole('button', { name: 'Choose month' }).textContent).toContain('March')
     expect(screen.getByRole('button', { name: 'Choose year' }).textContent).toContain('2040')
-    fireEvent.click(day('Mar 5, 2040'))
+    fireEvent.click(day('March 5, 2040'))
     expect(onPick).toHaveBeenCalledWith('2040-03-05')
   })
 
@@ -54,8 +54,8 @@ describe('CalendarPanel: month and year choosers', () => {
     expect((screen.getByRole('button', { name: 'January 2027' }) as HTMLButtonElement).disabled).toBe(false)
     expect((screen.getByRole('button', { name: 'February 2027' }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'January 2027' }))
-    expect((day('Jan 10, 2027') as HTMLButtonElement).disabled).toBe(false)
-    expect((day('Jan 11, 2027') as HTMLButtonElement).disabled).toBe(true)
+    expect((day('January 10, 2027') as HTMLButtonElement).disabled).toBe(false)
+    expect((day('January 11, 2027') as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('picking a year where the shown month is out of range jumps to the nearest allowed month', () => {

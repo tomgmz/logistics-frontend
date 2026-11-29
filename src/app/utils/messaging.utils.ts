@@ -22,7 +22,7 @@ export function formatChatStamp(iso: string): string {
   const day = (x: Date) => x.toLocaleDateString('en-PH', { year: 'numeric', month: 'numeric', day: 'numeric', timeZone: PHT })
   const time = formatMessageTime(iso)
   if (day(d) === day(new Date())) return time
-  return `${d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: PHT })}, ${time}`
+  return `${d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', timeZone: PHT })}, ${time}`
 }
 
 export function formatConversationTime(iso: string): string {
@@ -34,7 +34,7 @@ export function formatConversationTime(iso: string): string {
   if (diff === 0) return d.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: PHT })
   if (diff === 1) return 'Yesterday'
   if (diff < 7)  return d.toLocaleDateString('en-PH', { weekday: 'short', timeZone: PHT })
-  return d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', timeZone: PHT })
+  return d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', timeZone: PHT })
 }
 
 export function groupMessagesByDate<T extends { created_at: string }>(

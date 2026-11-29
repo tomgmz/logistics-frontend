@@ -22,7 +22,7 @@ import { Tip } from '@/components/ui/tooltip'
 function fmtWhen(iso: string | null | undefined): string {
   if (!iso) return '—'
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString()
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 }
 
 export function reportStatusStyle(status: ReportStatus): { bg: string; color: string; border: string } {

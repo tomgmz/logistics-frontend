@@ -94,7 +94,7 @@ function stopProgress(booking: BookingWithRelations): { done: number; total: num
 
 function formatDate(iso: string | Date | null | undefined): string {
   if (!iso) return '—'
-  return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(iso).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
 /** Today in the Philippines as YYYY-MM-DD — schedule_date is a PH calendar day. */

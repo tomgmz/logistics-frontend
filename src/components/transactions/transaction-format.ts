@@ -30,7 +30,7 @@ export function formatDate(iso: string | Date | null | undefined): string {
   if (!iso) return '—'
   return parseServerTime(iso).toLocaleDateString('en-PH', {
     timeZone: 'Asia/Manila',
-    year: 'numeric', month: 'short', day: 'numeric',
+    year: 'numeric', month: 'long', day: 'numeric',
   })
 }
 
@@ -38,7 +38,7 @@ export function formatDateTime(iso: string | Date | null | undefined): string {
   if (!iso) return '—'
   return parseServerTime(iso).toLocaleString('en-PH', {
     timeZone: 'Asia/Manila',
-    year: 'numeric', month: 'short', day: 'numeric',
+    year: 'numeric', month: 'long', day: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: false,
   })
 }

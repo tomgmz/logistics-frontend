@@ -38,7 +38,7 @@ export function parseDateStr(s: string | null | undefined): { y: number; m: numb
 export function formatDisplayDate(s: string) {
   const p = parseDateStr(s)
   if (!p) return ''
-  return new Date(p.y, p.m, p.d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(p.y, p.m, p.d).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
 const monthKey = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`

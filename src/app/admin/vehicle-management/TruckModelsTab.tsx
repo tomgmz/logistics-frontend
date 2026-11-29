@@ -525,7 +525,7 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                       {archivedView && (
                         <td className="whitespace-nowrap">
                           {m.archived_at
-                            ? new Date(m.archived_at).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+                            ? new Date(m.archived_at).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })
                             : '—'}
                         </td>
                       )}
@@ -898,8 +898,8 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                     ['Max length',      viewModel.max_length_cm  != null ? `${viewModel.max_length_cm} cm` : '—'],
                     ['Suitable for',    viewModel.suitable_for || '—'],
                     ['Stackable',       viewModel.stackable_friendly ? 'Yes' : 'No'],
-                    ['Added',           viewModel.created_at ? new Date(viewModel.created_at).toLocaleString() : '—'],
-                    ...(viewModel.archived_at ? [['Archived', new Date(viewModel.archived_at).toLocaleString()] as const] : []),
+                    ['Added',           viewModel.created_at ? new Date(viewModel.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'],
+                    ...(viewModel.archived_at ? [['Archived', new Date(viewModel.archived_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })] as const] : []),
                   ] as const).map(([label, value]) => (
                     <div key={label} className="flex items-start justify-between gap-4 py-2 border-b border-white/[0.05] last:border-0">
                       <span className="text-[11px] font-bold uppercase tracking-wide text-white/40 shrink-0">{label}</span>

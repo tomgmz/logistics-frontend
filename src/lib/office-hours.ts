@@ -63,7 +63,7 @@ export function parseDbTimestamp(at: string): Date {
 export function formatPhDateTime(at: string): string {
   return parseDbTimestamp(at).toLocaleString('en-US', {
     timeZone: 'Asia/Manila',
-    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+    weekday: 'short', month: 'long', day: 'numeric', year: 'numeric',
     hour: 'numeric', minute: '2-digit',
   })
 }

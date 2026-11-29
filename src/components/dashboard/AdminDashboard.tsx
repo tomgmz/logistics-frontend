@@ -98,6 +98,7 @@ function LegendDot({ color, label, value }: { color: string; label: string; valu
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 /**
  * One toggle position's data. A backend that predates the toggle sends only
@@ -119,8 +120,8 @@ function periodData(d: Data, period: ChartPeriod): PeriodAnalytics {
 function bucketLabels(start: string, period: ChartPeriod) {
   const [y, m, day] = start.split('-').map(Number)
   return period === 'weekly'
-    ? { label: `${MONTHS[m - 1]} ${day}`, title: `Week of ${MONTHS[m - 1]} ${day}, ${y}` }
-    : { label: MONTHS[m - 1], title: `${MONTHS[m - 1]} ${y}` }
+    ? { label: `${MONTHS[m - 1]} ${day}`, title: `Week of ${MONTHS_FULL[m - 1]} ${day}, ${y}` }
+    : { label: MONTHS[m - 1], title: `${MONTHS_FULL[m - 1]} ${y}` }
 }
 
 const WINDOW_WORDS: Record<ChartPeriod, string> = { weekly: 'last 7 days', monthly: 'last 30 days' }

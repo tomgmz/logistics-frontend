@@ -99,7 +99,7 @@ export default function MaintenanceHistory({ truckId }: { truckId: string }) {
                     {r.reference_number ? <span className="text-white/35"> · {r.reference_number}</span> : null}
                   </span>
                   <span className="block text-[10px] text-white/30">
-                    {new Date(r.recorded_at).toLocaleString()}
+                    {new Date(r.recorded_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}
                     {who(r.recorder) ? ` · ${who(r.recorder)}` : ''}
                   </span>
                 </span>

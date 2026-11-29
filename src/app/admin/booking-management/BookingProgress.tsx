@@ -80,7 +80,7 @@ function shortTime(at: string | null | undefined): string | null {
   if (Number.isNaN(d.getTime())) return null
   const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear()
   return d.toLocaleString('en-US', {
-    timeZone: 'Asia/Manila', month: 'short', day: 'numeric',
+    timeZone: 'Asia/Manila', month: 'long', day: 'numeric',
     ...(sameYear ? {} : { year: 'numeric' }), hour: 'numeric', minute: '2-digit',
   })
 }
@@ -90,7 +90,7 @@ function dayLabel(day: string | null | undefined): string {
   if (!day) return 'the booking day'
   const d = new Date(`${day.slice(0, 10)}T00:00:00Z`)
   if (Number.isNaN(d.getTime())) return day
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'long', day: 'numeric', timeZone: 'UTC' })
 }
 
 function join(...parts: (string | null | undefined | false)[]): string | null {

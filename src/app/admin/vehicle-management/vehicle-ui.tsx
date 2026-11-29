@@ -167,7 +167,7 @@ export function InspectionBadge({ inspection, dueRecheck }: { inspection: TruckI
   const when = new Date(inspection.inspected_at)
   const whenLabel = Number.isNaN(when.getTime())
     ? inspection.inspected_at
-    : when.toLocaleDateString()
+    : when.toLocaleDateString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' })
 
   // A pass that predates the vehicle's last homecoming is spent: it cleared the
   // job the truck has already done. Saying "Passed" here would leave the fleet

@@ -87,7 +87,7 @@ function shiftDay(day: string, n: number): string {
 function formatDay(day: string): string {
   const d = new Date(`${day}T00:00:00Z`)
   if (Number.isNaN(d.getTime())) return day
-  return d.toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return d.toLocaleDateString('en-PH', { weekday: 'short', month: 'long', day: 'numeric', timeZone: 'UTC' })
 }
 
 /** A PH wall-clock day + time as an instant (ms), comparable across days. */

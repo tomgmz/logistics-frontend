@@ -143,7 +143,7 @@ function tabFromRole(role: string): UserMgmtTab {
 
 function formatDate(iso: string | null): string {
   if (!iso) return '—'
-  return new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(iso).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })
 }
 
 // The table format (Figma 3234:1482): the name bold cyan, the rest bold white,
@@ -166,7 +166,7 @@ function LastLogin({ iso }: { iso: string | null }) {
   const d = new Date(iso)
   return (
     <span className="inline-flex gap-x-1.5 whitespace-nowrap 3xl:flex-col">
-      <span>{d.toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })}<span className="3xl:hidden">,</span></span>
+      <span>{d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}<span className="3xl:hidden">,</span></span>
       <span>{d.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}</span>
     </span>
   )
