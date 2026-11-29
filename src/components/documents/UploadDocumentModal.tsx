@@ -57,7 +57,9 @@ const NOTES_HINT: Record<UploadTarget, string> = {
 
 // The form's look (Figma): small-caps labels, dark rounded fields.
 const LABEL = 'font-[family-name:var(--font-alegreya-sc)] mb-1.5 block text-xs font-bold uppercase text-white'
-const FIELD = 'w-full rounded-lg border border-[#3a3a3a] bg-[#151515] px-3 text-sm text-white outline-none placeholder:text-[#818181] focus:border-[#4df9ed]/60'
+// ff-regular: what's picked or typed reads in regular Alegreya Sans, not the
+// small caps of the labels (user 2026-11-30). The Dropdown menu copies it.
+const FIELD = 'ff-regular w-full rounded-lg border border-[#3a3a3a] bg-[#151515] px-3 text-sm text-white outline-none placeholder:text-[#818181] focus:border-[#4df9ed]/60'
 const PICKER_ROW = 'flex w-full items-center justify-between gap-3 border-b border-[#3a3a3a] px-3 py-2 text-left last:border-0 [@media(hover:hover)]:hover:bg-white/[0.04]'
 
 function Required() {
@@ -336,7 +338,9 @@ export default function UploadDocumentModal({
             role="dialog"
             aria-modal="true"
             aria-label="Upload document"
-            className="flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#424242] bg-[#1b1b1b] shadow-2xl sm:max-w-lg sm:rounded-2xl"
+            // A fixed height (user 2026-11-30): a field that appears (Drop-off,
+            // Other, the file list) scrolls the middle instead of growing the card.
+            className="flex h-[min(46rem,90dvh)] max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl border border-[#424242] bg-[#1b1b1b] shadow-2xl sm:max-w-lg sm:rounded-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
@@ -676,7 +680,7 @@ function SelectedRow({ title, sub, right, busy, onChange }: {
   title: string; sub?: string | null; right?: string; busy: boolean; onChange: () => void
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-[#4df9ed]/40 bg-[#4df9ed]/[0.06] px-3 py-2">
+    <div className="ff-regular flex items-center justify-between gap-3 rounded-lg border border-[#4df9ed]/40 bg-[#4df9ed]/[0.06] px-3 py-2">
       <div className="min-w-0">
         <p className="truncate text-sm font-bold text-white">{title}</p>
         {sub && <p className="truncate text-xs font-bold text-[#818181]">{sub}</p>}
@@ -697,7 +701,7 @@ function PickerList({ query, onQuery, placeholder, error, loading, empty, childr
   loading: boolean; empty: string; children: ReactNode[]
 }) {
   return (
-    <div className={`overflow-hidden rounded-lg border bg-[#151515] ${error ? 'border-[#f62626]/60' : 'border-[#3a3a3a]'}`}>
+    <div className={`ff-regular overflow-hidden rounded-lg border bg-[#151515] ${error ? 'border-[#f62626]/60' : 'border-[#3a3a3a]'}`}>
       <div className="flex items-center gap-2 border-b border-[#3a3a3a] px-3">
         <Search size={15} className="shrink-0 text-[#818181]" />
         <input
