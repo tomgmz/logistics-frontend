@@ -154,4 +154,10 @@ export const supportChatService = {
     const { data } = await proxyApi.post<{ data: ChatConversation }>(`/support/inbox/${id}/resolve`)
     return data.data
   },
+  /** Staff reopen a resolved conversation; required before they can reply in it. */
+  async reopen(id: string): Promise<ChatConversation> {
+    await initCsrf()
+    const { data } = await proxyApi.post<{ data: ChatConversation }>(`/support/inbox/${id}/reopen`)
+    return data.data
+  },
 }

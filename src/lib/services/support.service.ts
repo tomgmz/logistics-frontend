@@ -209,6 +209,13 @@ export const supportService = {
     const { data } = await proxyApi.patch<{ data: SupportTicket }>(`/support/tickets/${ticketId}/resolve`, { note })
     return data.data
   },
+
+  /** Staff reopen a resolved ticket; required before they can reply on it. */
+  async reopen(ticketId: string): Promise<SupportTicket> {
+    await initCsrf()
+    const { data } = await proxyApi.patch<{ data: SupportTicket }>(`/support/tickets/${ticketId}/reopen`)
+    return data.data
+  },
 }
 
 /**

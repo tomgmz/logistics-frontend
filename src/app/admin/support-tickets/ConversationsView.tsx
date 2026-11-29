@@ -315,6 +315,7 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
       const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
       if (code === 'updated') { setStale(getApiErrorMessage(e, 'A colleague replied while you were writing.')); await fetchDetail(id, true) }
       else if (code === 'assigned') { setError(getApiErrorMessage(e, 'A colleague is handling this conversation.')); await fetchDetail(id, true) }
+      else if (code === 'resolved') { setError(getApiErrorMessage(e, 'This conversation is resolved. Reopen it before replying.')); await fetchDetail(id, true) }
       else setError(getApiErrorMessage(e, 'The reply could not be sent. Please try again.'))
     } finally {
       setSending(false)
@@ -334,6 +335,24 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
       await fetchDetail(id, true)
     } finally {
       setTaking(false)
+    }
+  }
+
+  // Resolved: staff reopen it on purpose before replying (user 2026-11-29).
+  const [reopening, setReopening] = useState(false)
+  async function reopen() {
+    if (!id) return
+    setReopening(true)
+    try {
+      await supportChatService.reopen(id)
+      appToast.success(`${detail?.reference ?? 'Conversation'} reopened. You can reply now.`, { action: 'support-chat-reopen', entityId: id })
+      await fetchDetail(id, true)
+      onChanged()
+    } catch (e) {
+      appToast.error(getApiErrorMessage(e, 'Could not reopen it.'), { action: 'support-chat-reopen', entityId: id })
+      await fetchDetail(id, true)
+    } finally {
+      setReopening(false)
     }
   }
 
@@ -363,11 +382,13 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
   }
 
   const inAssistant = detail?.status === 'assistant'
+  // Resolved after reaching the team: Reopen first, then reply.
+  const isResolved = detail?.status === 'resolved' && !!detail?.handed_over_at
   // Someone else owns it: read it, or take it over to reply.
   const ownedByOther = !!detail?.assigned_to && detail.assigned_to !== meId
   const [ticketOpen, setTicketOpen] = useState(false)
   // Only a reply the composer is showing counts as a draft.
-  const hasDraft = !!id && !!detail && !inAssistant && !ownedByOther && input.trim().length > 0
+  const hasDraft = !!id && !!detail && !inAssistant && !isResolved && !ownedByOther && input.trim().length > 0
   useEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
 
   return (
@@ -393,6 +414,14 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
             )}
             {inAssistant ? (
               <p className="text-xs text-white/45">The assistant answered this client; they didn&apos;t ask for the team, so there is nothing to reply to.</p>
+            ) : isResolved ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
+                <CheckCircle2 size={13} /> <span className="flex-1">This conversation is resolved. Reopen it to reply. A message from the client reopens it by itself.</span>
+                <button type="button" onClick={() => void reopen()} {...writeAccess(canEdit && !reopening)}
+                  className="rounded-md px-2.5 py-1 font-bold text-[#0a0a0a] disabled:opacity-40" style={{ background: 'var(--color-cyan)' }}>
+                  {reopening ? 'Reopening…' : 'Reopen'}
+                </button>
+              </div>
             ) : ownedByOther ? (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
                 <Hand size={13} /> <span className="flex-1">{detail.assignee_name ?? 'A colleague'} is handling this conversation. Take it over to reply.</span>

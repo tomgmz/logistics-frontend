@@ -257,6 +257,37 @@ function TicketReplyBox({ ticket: t, canEdit, onSent, onDraftChange }: {
   // Gone with the panel: nothing left to lose.
   useEffect(() => () => onDraftChange(false), [onDraftChange])
   const clientEmail = t.clients?.users?.email ?? null
+  // Resolved: staff reopen it on purpose before replying (user 2026-11-29).
+  const [reopening, setReopening] = useState(false)
+  async function reopen() {
+    if (reopening) return
+    setReopening(true)
+    setError(null)
+    try {
+      await supportService.reopen(t.ticket_id)
+      appToast.success(`${t.reference} reopened. You can reply now.`, { action: 'support-ticket-reopen', entityId: t.ticket_id })
+      onSent()
+    } catch (e) {
+      setError(getApiErrorMessage(e, 'Could not reopen it. Please try again.'))
+    } finally {
+      setReopening(false)
+    }
+  }
+
+  if (t.status === 'resolved') {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
+          <CheckCircle2 size={13} /> <span className="flex-1">This ticket is resolved. Reopen it to reply. An email reply from the client reopens it by itself.</span>
+          <button type="button" onClick={() => void reopen()} {...writeAccess(canEdit && !reopening)}
+            className="rounded-md px-2.5 py-1 font-bold text-[#0a0a0a] disabled:opacity-40" style={{ background: 'var(--color-cyan)' }}>
+            {reopening ? 'Reopening…' : 'Reopen'}
+          </button>
+        </div>
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+      </div>
+    )
+  }
 
   async function send() {
     const text = body.trim()
@@ -296,7 +327,6 @@ function TicketReplyBox({ ticket: t, canEdit, onSent, onDraftChange }: {
         </button>
       </form>
       {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
-      {t.status === 'resolved' && <p className="text-[11px] text-white/40">This ticket is resolved; replying doesn&apos;t reopen it.</p>}
     </div>
   )
 }
