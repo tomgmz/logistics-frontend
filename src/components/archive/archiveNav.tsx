@@ -16,8 +16,9 @@ export interface ArchiveTab {
 }
 
 export const ARCHIVE_TABS: Record<ArchivePortal, ArchiveTab[]> = {
+  // No Users tab: archived accounts are restored by the IT Administrator only
+  // (Company Admin can't restore them), so they live in the IT Admin archive.
   admin: [
-    { key: 'users',     label: 'Users',     module: 'user-management' },
     { key: 'vehicles',  label: 'Vehicles',  module: 'vehicle-management' },
     { key: 'models',    label: 'Models',    module: 'vehicle-management' },
     { key: 'documents', label: 'Documents', module: 'document-management' },
