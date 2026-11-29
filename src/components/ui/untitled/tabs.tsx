@@ -23,6 +23,10 @@ import Dropdown from '@/components/ui/Dropdown'
  * #181717 well with the picked item as a #2a2828 block inside it, the others
  * grey; the dropdown is a #2a2828 block with a chevron. Small caps, 44px tall
  * at 1920.
+ *
+ * One tab (or none) draws nothing: a switch with nothing to switch to is noise
+ * (the Operations Manager's Archive holds only Documents, the Fleet Manager's
+ * Document Management only Fleet). The page still shows that one view.
  */
 const DROPDOWN_OVER = 3
 
@@ -43,6 +47,8 @@ export function TabsMinimal<K extends string>({ items, selectedKey, onSelectionC
     refs.current[next]?.focus()
     onSelectionChange(items[next].id)
   }
+
+  if (items.length < 2) return null
 
   const alwaysDropdown = items.length > DROPDOWN_OVER
 

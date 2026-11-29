@@ -148,7 +148,9 @@ export default function FilterBar({
     return (
       <div className={`flex shrink-0 flex-wrap items-center gap-2.5 border-b border-[#424242] px-3 py-3 sm:px-4 3xl:px-[25px] 3xl:py-[18px] ${className}`}>
         {search && <SearchBox {...search} />}
-        {leading && <div className="flex min-w-0 max-md:w-full">{leading}</div>}
+        {/* empty:hidden: a one-tab switch renders nothing, and an empty box
+            would still take a gap (a whole blank line on phones). */}
+        {leading && <div className="flex min-w-0 max-md:w-full empty:hidden">{leading}</div>}
         {/* Phones: the dates get their own full-width line. */}
         {dateRange && <DateRangePicker {...dateRange} className="shrink-0 max-md:w-full" />}
         {shown.length > 0 && onChange && (
