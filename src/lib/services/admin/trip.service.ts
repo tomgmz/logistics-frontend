@@ -1,5 +1,5 @@
 import proxyApi, { initCsrf } from '@/lib/api/auth.api'
-import type { DropoffProof } from '@/app/types/documents.types'
+import type { DropoffProof, PickupProof } from '@/app/types/documents.types'
 
 interface ApiResponse<T> {
   status: string
@@ -95,6 +95,9 @@ export const tripService = {
 
   /** Each drop-off's proof state ("Proof missing" / "Proof in review"), for the stop card. */
   getDropoffProof: (bookingId: string) => get<DropoffProof[]>(`${B}/${bookingId}/dropoff-proof`),
+
+  /** Each run's pickup proof state ("Proof missing"), for the stop card (2026-12-01). */
+  getPickupProof: (bookingId: string) => get<PickupProof[]>(`${B}/${bookingId}/pickup-proof`),
 
   /**
    * Replace the runs not loaded yet.

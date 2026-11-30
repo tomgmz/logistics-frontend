@@ -31,7 +31,7 @@ import { Tip } from '@/components/ui/tooltip'
  */
 
 const PROOF_TYPES: ReadonlySet<ClientDocumentType> = new Set([
-  'pickup_proof', 'delivery_proof', 'proof_of_delivery',
+  'pickup_proof', 'delivery_proof', 'proof_of_delivery', 'proof_of_pickup',
 ])
 
 function FileRow({ doc }: { doc: ClientBookingDocument }) {

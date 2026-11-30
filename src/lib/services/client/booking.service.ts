@@ -118,7 +118,7 @@ export interface UpdateBookingPayload {
 
 /** What a client can be shown (the backend's CLIENT_VISIBLE_DOCUMENT_TYPES). */
 export type ClientDocumentType =
-  | 'transaction_document' | 'pickup_proof' | 'delivery_proof' | 'proof_of_delivery'
+  | 'transaction_document' | 'pickup_proof' | 'delivery_proof' | 'proof_of_delivery' | 'proof_of_pickup'
 
 /** One step's time at a stop. `proof` = the photo confirmation (the finish). */
 export interface StepTime {

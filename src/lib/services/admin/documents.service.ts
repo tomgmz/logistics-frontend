@@ -11,6 +11,7 @@ import {
   type DocumentFolderLevel,
   type DocumentPage,
   type DropoffProof,
+  type PickupProof,
   type LibraryDocument,
   type StaffDocumentType,
   type VehicleOption,
@@ -96,6 +97,12 @@ export async function fetchBookingDropoffs(bookingId: string): Promise<DropoffPr
   return data?.data ?? []
 }
 
+/** A booking's runs and their pickup proof state, for a Proof of Pickup's Trip choice (2026-12-01). */
+export async function fetchBookingPickups(bookingId: string): Promise<PickupProof[]> {
+  const { data } = await proxyApi.get<{ data: PickupProof[] }>(`${B}/bookings/${encodeURIComponent(bookingId)}/pickups`)
+  return data?.data ?? []
+}
+
 /** The vehicle picker for uploading a vehicle's paperwork. */
 export async function searchVehiclesForUpload(search: string): Promise<VehicleOption[]> {
   const { data } = await proxyApi.get<{ data: VehicleOption[] }>(`${B}/vehicles`, { params: { search } })
@@ -108,12 +115,14 @@ export async function fetchOtherLabels(target: 'booking' | 'vehicle' = 'booking'
   return data?.data ?? []
 }
 
-/** A booking upload (Proof of Delivery, Other + its type) or a vehicle's paperwork. Saved at once, no review. */
+/** A booking upload (Proof of Delivery, Proof of Pickup, Other + its type) or a vehicle's paperwork. Saved at once, no review. */
 export async function uploadDocuments(input: {
   bookingId?:   string | null
   truckId?:     string | null
   /** The drop-off a Proof of Delivery proves. */
   destinationId?: string | null
+  /** The run whose pickup a Proof of Pickup proves. */
+  tripId?:      string | null
   documentType: StaffDocumentType
   otherLabel?:  string | null
   notes:        string
@@ -124,6 +133,7 @@ export async function uploadDocuments(input: {
   if (input.bookingId) form.append('booking_id', input.bookingId)
   if (input.truckId)   form.append('truck_id', input.truckId)
   if (input.destinationId && input.documentType === 'proof_of_delivery') form.append('destination_id', input.destinationId)
+  if (input.tripId && input.documentType === 'proof_of_pickup') form.append('trip_id', input.tripId)
   form.append('document_type', input.documentType)
   if (input.documentType === 'other' && input.otherLabel?.trim()) form.append('other_label', input.otherLabel.trim())
   if (input.notes.trim()) form.append('notes', input.notes.trim())

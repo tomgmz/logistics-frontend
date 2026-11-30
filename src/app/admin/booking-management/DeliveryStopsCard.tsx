@@ -10,13 +10,14 @@
  * once per run, so the card shows the run in progress (or the next one to load).
  *
  * A drop-off recorded without a photo (the office's "Complete for the driver")
- * shows "Proof missing" until a Proof of Delivery is uploaded for it (2026-11-27).
+ * shows "Proof missing" until a Proof of Delivery is uploaded for it (2026-11-27);
+ * a run's pickup loaded without a photo, until a Proof of Pickup is (2026-12-01).
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { tripService, type Trip } from '@/lib/services/admin/trip.service'
-import type { DropoffProof } from '@/app/types/documents.types'
+import type { DropoffProof, PickupProof } from '@/app/types/documents.types'
 import { cachedFetch } from '@/lib/query/useApiQuery'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { usePanelSection } from '@/components/ui/PanelReady'
@@ -96,37 +97,47 @@ function PointBox({ address, bright, statuses, current, right, note, children }:
   )
 }
 
-/** Shown under a delivered drop-off with no photo, by its proof state. */
-function MissingProof({ state, onUpload, canUpload }: {
+const PROOF_WORDS = {
+  dropoff: { doc: 'Proof of Delivery', paper: 'signed delivery receipt', of: 'this drop-off' },
+  pickup:  { doc: 'Proof of Pickup',   paper: 'signed loading slip',     of: 'this pickup' },
+} as const
+
+/** Shown under a delivered drop-off (or a loaded run's pickup) with no photo, by its proof state. */
+function MissingProof({ kind = 'dropoff', title, state, onUpload, canUpload }: {
+  kind?: keyof typeof PROOF_WORDS
+  /** "Trip 2" on a booking with several runs. */
+  title?: string | null
   state: DropoffProof['proof_state'] | undefined
   onUpload?: () => void
   canUpload: boolean
 }) {
+  const w = PROOF_WORDS[kind]
   if (state === 'missing') {
     return (
       <div className="rounded-[8px] border px-3 py-2.5 flex flex-col gap-2" style={{ borderColor: PALETTE.red, background: '#2a0606' }}>
         <div className="flex flex-wrap items-center gap-2">
           <Tag color={PALETTE.red}>Proof missing</Tag>
+          {title && <span className="text-xs font-bold text-white/80">{title}</span>}
         </div>
         <p className="text-xs font-bold text-white/80 leading-snug">
-          Recorded without a photo. Upload the signed delivery receipt as a Proof of Delivery for this drop-off;
+          Recorded by the office without a photo. Upload the {w.paper} as a {w.doc} for {w.of};
           the client sees it as soon as it is uploaded.
         </p>
         {onUpload && (
           <button type="button" onClick={onUpload} {...writeAccess(canUpload)}
             className="self-start min-h-[40px] rounded-[8px] border px-3 text-sm font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ borderColor: PALETTE.cyan, color: PALETTE.cyan }}>
-            Upload Proof of Delivery
+            Upload {w.doc}
           </button>
         )}
       </div>
     )
   }
-  if (state === null) return <p className="text-xs font-bold text-white/50">No photo; a Proof of Delivery is on file.</p>
+  if (state === null) return <p className="text-xs font-bold text-white/50">No photo; a {w.doc} is on file.</p>
   return <p className="text-xs font-bold text-white/30">No proof photo on file.</p>
 }
 
-export default function DeliveryStopsCard({ bookingId, status, origin, stops, pickupProofUrl, pickupProofAt, trips: givenTrips, pickupNote, onUploadProof, canUploadProof = true }: {
+export default function DeliveryStopsCard({ bookingId, status, origin, stops, pickupProofUrl, pickupProofAt, trips: givenTrips, pickupNote, onUploadProof, onUploadPickupProof, canUploadProof = true }: {
   bookingId: string
   /** Normalised booking status. */
   status:    string
@@ -142,6 +153,8 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
   pickupNote?: string | null
   /** Opens the upload for a drop-off's Proof of Delivery; no button without it. */
   onUploadProof?: (destinationId: string) => void
+  /** Opens the upload for a run's Proof of Pickup; no button without it. */
+  onUploadPickupProof?: (tripId: string) => void
   /** False for Read Only: the button shows disabled. */
   canUploadProof?: boolean
 }) {
@@ -176,6 +189,19 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
   useEffect(() => { if (wantProof) loadProof() }, [wantProof, loadProof, status])
   useLiveTable(['live:documents', 'live:bookings'], () => { if (wantProof) loadProof() }, { enabled: wantProof, debounceMs: 1000 })
   usePanelSection(wantProof && proof === null)
+
+  // Pickup proof of runs loaded without a photo (2026-12-01). Same 403 fallback.
+  const wantPickupProof = (trips ?? []).some((t) => (t.status === 'completed' || t.status === 'in_transit') && !t.pickup_proof_photo_url)
+  const [pickupProof, setPickupProof] = useState<PickupProof[] | null>(null)
+  const loadPickupProof = useCallback(() => {
+    tripService.getPickupProof(bookingId)
+      .then((rows) => setPickupProof(rows ?? []))
+      .catch(() => setPickupProof([]))
+  }, [bookingId])
+  useEffect(() => { if (wantPickupProof) loadPickupProof() }, [wantPickupProof, loadPickupProof, status])
+  useLiveTable(['live:documents', 'live:bookings'], () => { if (wantPickupProof) loadPickupProof() }, { enabled: wantPickupProof, debounceMs: 1000 })
+  usePanelSection(wantPickupProof && pickupProof === null)
+  const pickupsMissing = (pickupProof ?? []).filter((r) => r.proof_state === 'missing')
 
   const runs = [...(trips ?? [])].filter((t) => t.status !== 'cancelled').sort((a, b) => a.trip_number - b.trip_number)
   // The run in progress, else the next one to load, else the last one.
@@ -215,6 +241,16 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
           <ProofRow url={proofUrl} at={proofAt}
             label={multi && proofRun ? `Proof of pick up (trip ${proofRun.trip_number})` : 'Proof of pick up'} />
         )}
+        {pickupsMissing.map((r) => (
+          <MissingProof
+            key={r.trip_id}
+            kind="pickup"
+            title={multi ? `Trip ${r.trip_number}` : null}
+            state="missing"
+            canUpload={canUploadProof}
+            onUpload={onUploadPickupProof ? () => onUploadPickupProof(r.trip_id) : undefined}
+          />
+        ))}
       </PointBox>
 
       <h4 className="text-sm font-bold mt-1" style={{ color: PALETTE.cyan }}>Drop-off Point(s)</h4>

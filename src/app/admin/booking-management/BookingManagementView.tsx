@@ -957,6 +957,9 @@ function AssignmentPanel({
 /**
  * The pop-up the crew is chosen in. Wider than ReusableModal, which is sized for
  * a yes/no question, because it holds the vehicle cards.
+ *
+ * Fixed size (user 2026-12-01): it does not grow or shrink as its content
+ * changes (a tab, the vendor list, a notice appearing); the middle scrolls.
  */
 function CrewPickerDialog({
   open, busy, title, subtitle, onClose, footer, children,
@@ -999,10 +1002,10 @@ function CrewPickerDialog({
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 320, damping: 30 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative flex flex-col w-full sm:max-w-2xl max-h-[92dvh] rounded-t-[18px] sm:rounded-[18px]
-                       border border-white/[0.08] bg-[#232323]"
+            className="relative flex flex-col overflow-hidden w-full sm:max-w-2xl h-[90dvh] max-h-[90dvh] sm:h-[min(52rem,90dvh)]
+                       rounded-t-[18px] sm:rounded-[18px] border border-white/[0.08] bg-[#232323]"
           >
-            <div className="flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.06]">
+            <div className="shrink-0 flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.06]">
               <div className="min-w-0">
                 <h2 id="crew-picker-title" className="text-base font-bold text-white">{title}</h2>
                 {subtitle && <p className="text-[11px] text-white/40 mt-0.5 truncate">{subtitle}</p>}
@@ -1017,7 +1020,7 @@ function CrewPickerDialog({
                 <X size={16} />
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-3">
+            <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain px-4 sm:px-5 py-4 space-y-3">
               {children}
             </div>
             <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-white/[0.06]">
@@ -1234,8 +1237,9 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   // The "Choose vehicle and driver" pop-up is open. Closed on a successful
   // assign; cancelling it puts back what is on the booking.
   const [assignEditMode, setAssignEditMode] = useState(false)
-  // A drop-off's "Upload Proof of Delivery" (Proof missing): which drop-off.
-  const [proofUploadFor, setProofUploadFor] = useState<string | null>(null)
+  // "Upload Proof of Delivery" on a drop-off / "Upload Proof of Pickup" on a
+  // run's pickup (Proof missing): which one.
+  const [proofUploadFor, setProofUploadFor] = useState<{ kind: 'dropoff' | 'pickup'; id: string } | null>(null)
   // Bumped to remount TripPlanner when the booking changed under us.
   const [plannerTick, setPlannerTick]       = useState(0)
 
@@ -2565,7 +2569,8 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                           stops={sortedStops}
                           pickupProofUrl={d?.pickup_proof_photo_url ?? null}
                           pickupProofAt={d?.pickup_proof_at ?? null}
-                          onUploadProof={setProofUploadFor}
+                          onUploadProof={(id) => setProofUploadFor({ kind: 'dropoff', id })}
+                          onUploadPickupProof={(id) => setProofUploadFor({ kind: 'pickup', id })}
                           canUploadProof={canEdit}
                         />
                         <UploadDocumentModal
@@ -2578,8 +2583,9 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                             schedule_date:    detail.schedule_date ?? null,
                             company_name:     detail.clients?.company_name ?? null,
                           }}
-                          initialDocType="proof_of_delivery"
-                          initialDestinationId={proofUploadFor}
+                          initialDocType={proofUploadFor?.kind === 'pickup' ? 'proof_of_pickup' : 'proof_of_delivery'}
+                          initialDestinationId={proofUploadFor?.kind === 'dropoff' ? proofUploadFor.id : null}
+                          initialTripId={proofUploadFor?.kind === 'pickup' ? proofUploadFor.id : null}
                           onClose={() => setProofUploadFor(null)}
                           onUploaded={() => setProofUploadFor(null)}
                         />

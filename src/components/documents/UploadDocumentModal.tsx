@@ -8,7 +8,7 @@ import { useFormGuard } from '@/lib/hooks/useFormGuard'
 
 import AccountTypePicker from '@/components/admin/AccountTypePicker'
 
-import { fetchBookingDropoffs, fetchOtherLabels, searchBookingsForUpload, searchVehiclesForUpload, uploadDocuments } from '@/lib/services/admin/documents.service'
+import { fetchBookingDropoffs, fetchBookingPickups, fetchOtherLabels, searchBookingsForUpload, searchVehiclesForUpload, uploadDocuments } from '@/lib/services/admin/documents.service'
 import {
   BOOKING_DOCUMENT_TYPES,
   DOCUMENT_TYPE_LABELS,
@@ -17,6 +17,7 @@ import {
   fileSizeLabel,
   type BookingOption,
   type DropoffProof,
+  type PickupProof,
   type StaffDocumentType,
   type UploadTarget,
   type VehicleOption,
@@ -72,11 +73,11 @@ function Muted({ children }: { children: ReactNode }) {
 
 /**
  * Staff upload, in two steps (Figma 2026-11-25): first what the document is
- * for (Booking or Vehicle), then the form for it. Proof of Delivery and Other
- * go on a booking; Vehicle Registration, Insurance and Other on a vehicle.
+ * for (Booking or Vehicle), then the form for it. Proof of Delivery, Proof of
+ * Pickup (2026-12-01) and Other go on a booking; Vehicle Registration, Insurance and Other on a vehicle.
  * Other takes a typed-in type, suggested from earlier ones on the same kind of
  * target. Nothing waits for review (user 2026-11-27): a Proof of Delivery
- * reaches the client at once, so Upload asks the uploader to check it first.
+ * (or Pickup) reaches the client at once, so Upload asks the uploader to check it first.
  *
  * `initialTarget` skips the first step (the page knows the folder it is in);
  * `vehicleOnly` (the Fleet Manager) always goes straight to Vehicle.
@@ -88,6 +89,7 @@ export default function UploadDocumentModal({
   initialTruck,
   initialDocType,
   initialDestinationId,
+  initialTripId,
   vehicleOnly = false,
   onClose,
   onUploaded,
@@ -102,6 +104,8 @@ export default function UploadDocumentModal({
   initialDocType?: StaffDocumentType | null
   /** Pre-picks the drop-off a Proof of Delivery proves. */
   initialDestinationId?: string | null
+  /** Pre-picks the run whose pickup a Proof of Pickup proves. */
+  initialTripId?: string | null
   vehicleOnly?:    boolean
   onClose:         () => void
   onUploaded:      () => void
@@ -122,6 +126,9 @@ export default function UploadDocumentModal({
   // Proof of Delivery: which drop-off it proves ('' = not one drop-off).
   const [dropoffs,    setDropoffs]    = useState<DropoffProof[]>([])
   const [dropoffId,   setDropoffId]   = useState('')
+  // Proof of Pickup: which run's loading it proves ('' = not one run).
+  const [pickups,     setPickups]     = useState<PickupProof[]>([])
+  const [pickupTripId, setPickupTripId] = useState('')
   const [notes,    setNotes]    = useState('')
   const [files,    setFiles]    = useState<File[]>([])
   const [dragging, setDragging] = useState(false)
@@ -129,7 +136,7 @@ export default function UploadDocumentModal({
   const [showErrors, setShowErrors] = useState(false)
   // Asks first (user 2026-11-25): closing with something chosen or typed, and taking a file off.
   const [confirmClose,  setConfirmClose]  = useState(false)
-  // Proof of Delivery: its own confirmation, naming the booking and drop-off.
+  // Proof of Delivery / Pickup: its own confirmation, naming the booking and drop-off or trip.
   const [confirmPod,    setConfirmPod]    = useState(false)
   const [pendingRemove, setPendingRemove] = useState<File | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -161,10 +168,12 @@ export default function UploadDocumentModal({
     setDocType(initialDocType && t && TYPES_FOR[t].includes(initialDocType) ? initialDocType : t ? defaultType(t) : '')
     setDropoffs([])
     setDropoffId(initialDestinationId ?? '')
+    setPickups([])
+    setPickupTripId(initialTripId ?? '')
     setNotes('')
     setFiles([])
     setShowErrors(false)
-  }, [open, initialTarget, initialBooking, initialTruck, initialDocType, initialDestinationId, vehicleOnly])
+  }, [open, initialTarget, initialBooking, initialTruck, initialDocType, initialDestinationId, initialTripId, vehicleOnly])
 
   function chooseTarget(t: UploadTarget) {
     setTarget(t)
@@ -226,6 +235,28 @@ export default function UploadDocumentModal({
     return () => { cancelled = true }
   }, [wantDropoffs, bookingId])
 
+  // Proof of Pickup on a booking: its runs, so the file can name the one whose
+  // loading it proves (that clears the pickup's "Proof missing"). With nothing
+  // chosen yet, the only run still missing proof is picked.
+  const wantPickups = open && docType === 'proof_of_pickup' && !!bookingId
+  useEffect(() => {
+    if (!wantPickups || !bookingId) { setPickups([]); return }
+    let cancelled = false
+    fetchBookingPickups(bookingId)
+      .then((rows) => {
+        if (cancelled) return
+        setPickups(rows)
+        setPickupTripId((cur) => {
+          if (cur && rows.some((r) => r.trip_id === cur)) return cur
+          if (rows.length === 1) return rows[0].trip_id
+          const missing = rows.filter((r) => r.proof_state === 'missing')
+          return missing.length === 1 ? missing[0].trip_id : ''
+        })
+      })
+      .catch(() => { if (!cancelled) setPickups([]) })
+    return () => { cancelled = true }
+  }, [wantPickups, bookingId])
+
   // Types typed for Other before on the same kind of target, read when Other is chosen.
   useEffect(() => {
     if (!open || docType !== 'other') return
@@ -266,6 +297,8 @@ export default function UploadDocumentModal({
   }
 
   const podDropoff = dropoffs.find((d) => d.destination_id === dropoffId) ?? null
+  const popTrip    = pickups.find((t) => t.trip_id === pickupTripId) ?? null
+  const isProof    = docType === 'proof_of_delivery' || docType === 'proof_of_pickup'
 
   // Each check shows under its own field once Upload is pressed.
   const errors = {
@@ -288,6 +321,7 @@ export default function UploadDocumentModal({
         bookingId:    isBooking ? booking?.booking_id : null,
         truckId:      isVehicle ? truck?.truck_id : null,
         destinationId: isBooking && docType === 'proof_of_delivery' && dropoffId ? dropoffId : null,
+        tripId:       isBooking && docType === 'proof_of_pickup' && pickupTripId ? pickupTripId : null,
         documentType: docType,
         otherLabel:   docType === 'other' ? otherLabel : null,
         notes,
@@ -458,7 +492,7 @@ export default function UploadDocumentModal({
                       ))}
                     </Dropdown>
                     <FieldError>{shown.docType}</FieldError>
-                    {docType === 'proof_of_delivery' && (
+                    {isProof && (
                       <p className="ff-regular mt-1.5 text-xs text-[#818181]">
                         The client sees it in their booking as soon as it is uploaded.
                       </p>
@@ -485,6 +519,30 @@ export default function UploadDocumentModal({
                       </Dropdown>
                       <p className="ff-regular mt-1.5 text-xs text-[#818181]">
                         It clears that drop-off&apos;s Proof missing mark.
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Proof of Pickup: the run whose loading it proves */}
+                  {isBooking && docType === 'proof_of_pickup' && booking && pickups.length > 1 && (
+                    <div>
+                      <label htmlFor="doc-trip" className={LABEL}>Trip<Muted>(the pickup this proves)</Muted></label>
+                      <Dropdown
+                        id="doc-trip"
+                        value={pickupTripId}
+                        disabled={busy}
+                        onChange={(e) => setPickupTripId(e.target.value)}
+                        className={`${FIELD} h-10`}
+                      >
+                        <option value="">Not for one trip</option>
+                        {pickups.map((t) => (
+                          <option key={t.trip_id} value={t.trip_id}>
+                            {`Trip ${t.trip_number}${t.proof_state === 'missing' ? ' (proof missing)' : t.picked_up ? '' : ' (not loaded yet)'}`}
+                          </option>
+                        ))}
+                      </Dropdown>
+                      <p className="ff-regular mt-1.5 text-xs text-[#818181]">
+                        It clears that trip&apos;s pickup Proof missing mark.
                       </p>
                     </div>
                   )}
@@ -608,9 +666,9 @@ export default function UploadDocumentModal({
                     disabled={busy}
                     onClick={() => {
                       if (!valid || !docType) { setShowErrors(true); return }
-                      // Proof of Delivery goes to the client at once, with no second
-                      // check: always ask, naming the booking and the drop-off.
-                      if (docType === 'proof_of_delivery') { setConfirmPod(true); return }
+                      // Proof of Delivery / Pickup goes to the client at once, with no
+                      // second check: always ask, naming the booking and the stop.
+                      if (isProof) { setConfirmPod(true); return }
                       submitGuard.confirmSubmit(() => void submit(), {
                         title:        `Upload ${files.length} ${files.length === 1 ? 'file' : 'files'} as ${documentWords(docType, otherLabel)}?`,
                         description:  'It is saved at once.',
@@ -645,12 +703,16 @@ export default function UploadDocumentModal({
     {submitGuard.modal}
     <ReusableModal
       open={confirmPod}
-      title={`Upload Proof of Delivery for ${booking?.reference_number ?? 'this booking'}?`}
+      title={`Upload ${docType === 'proof_of_pickup' ? 'Proof of Pickup' : 'Proof of Delivery'} for ${booking?.reference_number ?? 'this booking'}?`}
       description={
         `The client sees ${files.length === 1 ? 'this file' : `these ${files.length} files`} in their booking right away; nobody checks it after you. ` +
-        (podDropoff
-          ? `Make sure it is the signed delivery receipt for drop-off ${podDropoff.sequence_order} (${podDropoff.address}) of this booking.`
-          : 'Make sure it is the signed delivery receipt for this booking.')
+        (docType === 'proof_of_pickup'
+          ? (popTrip && pickups.length > 1
+            ? `Make sure it is the signed loading slip for trip ${popTrip.trip_number} of this booking.`
+            : 'Make sure it is the signed loading slip for this booking.')
+          : podDropoff
+            ? `Make sure it is the signed delivery receipt for drop-off ${podDropoff.sequence_order} (${podDropoff.address}) of this booking.`
+            : 'Make sure it is the signed delivery receipt for this booking.')
       }
       confirmLabel="Yes, Upload"
       cancelLabel="Check Again"

@@ -9,12 +9,13 @@
 /**
  * Staff paperwork types. Contract is no longer uploaded (user 2026-11-27) and
  * stays only so older, archived contract files still read as "Contract".
- * Proof of Delivery and Other go on a booking; Other carries the type the
+ * Proof of Delivery, Proof of Pickup (2026-12-01) and Other go on a booking; Other carries the type the
  * uploader typed in and is staff only.
  */
 export const STAFF_DOCUMENT_TYPES = [
   'contract',
   'proof_of_delivery',
+  'proof_of_pickup',
   'vehicle_registration',
   'vehicle_insurance',
   'other',
@@ -22,7 +23,7 @@ export const STAFF_DOCUMENT_TYPES = [
 export type StaffDocumentType = (typeof STAFF_DOCUMENT_TYPES)[number]
 
 /** What can be picked when uploading to a booking. */
-export const BOOKING_DOCUMENT_TYPES = ['proof_of_delivery', 'other'] as const satisfies readonly StaffDocumentType[]
+export const BOOKING_DOCUMENT_TYPES = ['proof_of_delivery', 'proof_of_pickup', 'other'] as const satisfies readonly StaffDocumentType[]
 
 /** What can be picked when uploading to a vehicle (its Fleet folder). */
 export const VEHICLE_DOCUMENT_TYPES = ['vehicle_registration', 'vehicle_insurance', 'other'] as const satisfies readonly StaffDocumentType[]
@@ -59,6 +60,7 @@ export const DOCUMENT_TYPE_LABELS: Record<LibraryDocumentType, string> = {
   odometer_photo:       'Odometer Photo',
   service_receipt:      'Service Receipt',
   proof_of_delivery:    'Proof of Delivery',
+  proof_of_pickup:      'Proof of Pickup',
   other:                'Other',
   contract:             'Contract',
   vehicle_registration: 'Vehicle Registration',
@@ -211,6 +213,17 @@ export interface DropoffProof {
   address:        string
   status:         string
   proof_state:    DropoffProofState
+}
+
+/**
+ * One run's pickup and its proof (2026-12-01). "missing": recorded loaded
+ * without a photo and no Proof of Pickup uploaded for it yet; null: nothing owed.
+ */
+export interface PickupProof {
+  trip_id:     string
+  trip_number: number
+  picked_up:   boolean
+  proof_state: DropoffProofState
 }
 
 export type PreviewKind = 'image' | 'pdf' | 'other'

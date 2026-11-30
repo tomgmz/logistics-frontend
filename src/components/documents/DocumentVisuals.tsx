@@ -59,6 +59,7 @@ const TYPE_TONE: Record<LibraryDocumentType, string> = {
   odometer_photo:       '#8a38f5',
   service_receipt:      '#8a38f5',
   proof_of_delivery:    '#4df9ed',
+  proof_of_pickup:      '#ffea00',
   other:                '#4df9ed',
   contract:             '#ff7a30',
   vehicle_registration: '#8a38f5',
