@@ -66,7 +66,8 @@ const TABS: { key: BookingStatus | 'all'; label: string }[] = [
   { key: 'DELIVERED',  label: 'Delivered' },
   { key: 'COMPLETED',  label: 'Completed' },
   { key: 'FAILED',     label: 'Failed' },
-  { key: 'CANCELLED',  label: 'Cancelled' },
+  // Stored as cancelled; shown as Rejected, as on the status tag (user 2026-11-24).
+  { key: 'CANCELLED',  label: 'Rejected' },
 ]
 
 const fadeUp: Variants = {
@@ -228,6 +229,30 @@ export default function BookingHistoryModule() {
       .then((b) => setSelected((cur) => (cur?.booking_id === selectedId ? b as BookingWithRelations : cur)))
       .catch(() => {})
   }, { enabled: !!clientId && view === 'detail' && !!selectedId })
+
+  // Opening a booking re-reads it. The card it was opened from can be the
+  // cached copy shown while the list is still being re-read (coming back
+  // after a resubmit, say), and the live signal for that change has already
+  // gone by — so the old Edit & Resubmit stayed on screen (user 2026-11-30).
+  useEffect(() => {
+    if (view !== 'detail' || !selectedId) return
+    let cancelled = false
+    bookingService.getBookingById(selectedId)
+      .then((b) => { if (!cancelled) setSelected((cur) => (cur?.booking_id === selectedId ? b as BookingWithRelations : cur)) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [view, selectedId])
+
+  // The list's own re-read keeps the open booking in step too: a newer row
+  // than the one on screen re-reads it in full.
+  const selectedUpdatedAt = String(selected?.updated_at ?? '')
+  const listUpdatedAt     = String(bookings.find((b) => b.booking_id === selectedId)?.updated_at ?? '')
+  useEffect(() => {
+    if (view !== 'detail' || !selectedId || !listUpdatedAt || listUpdatedAt <= selectedUpdatedAt) return
+    bookingService.getBookingById(selectedId)
+      .then((b) => setSelected((cur) => (cur?.booking_id === selectedId ? b as BookingWithRelations : cur)))
+      .catch(() => {})
+  }, [view, selectedId, listUpdatedAt, selectedUpdatedAt])
 
   // Its document links expire; swap in fresh ones (the panels' typing is untouched).
   useSignedLinkRefresh(selected, () => {

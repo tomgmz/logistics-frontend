@@ -13,6 +13,8 @@ import { calcCargoSummary, palletizedGroup, looseGroup } from '@/lib/cargo/summa
 import type { CargoItemPayload } from '@/lib/services/client/booking.service'
 import { uploadService } from '@/lib/services/admin/documentUpload.service'
 import { appToast } from '@/lib/toast'
+import { dropScoped } from '@/lib/query/useApiQuery'
+import { useAuthStore } from '@/lib/store/auth.store'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { documentName } from '@/lib/booking-resubmit'
 import './BookingDetails.css'
@@ -234,6 +236,12 @@ export default function StepReview({ selectedService, pendingFiles, onBack, onNe
         result = await bookingService.createBooking({ idempotency_key: attemptKey.current, ...details })
       }
       const bookingReference = result?.reference_number ?? result?.booking_id ?? null
+
+      // The client's history and dashboard lists are out of date now: drop
+      // them, so going back shows this booking as it is, not its old buttons.
+      dropScoped(['table', 'client-history'])
+      const clientKey = useAuthStore.getState().user?.clients?.client_id
+      if (clientKey) dropScoped(['page', `client-dashboard|${clientKey}`])
 
       // Booked. Release the attempt key and the cached uploads so "New booking"
       // starts genuinely fresh rather than resolving back to this one.

@@ -61,6 +61,16 @@ export function invalidateScoped(prefix: QueryKey) {
   return queryClient.invalidateQueries({ queryKey: scopedKey(scope, prefix) })
 }
 
+/**
+ * Forget every answer under the signed-in account whose key starts with
+ * `prefix`, so the next visit waits for a fresh read instead of showing the
+ * old one first. For lists a change just made out of date (a resubmitted
+ * booking would otherwise come back for a moment with its old buttons).
+ */
+export function dropScoped(prefix: QueryKey) {
+  queryClient.removeQueries({ queryKey: scopedKey(currentScope(), prefix) })
+}
+
 function currentScope(): string | null {
   const u = useAuthStore.getState().user
   return u?.user_id ? `${u.user_id}:${u.it_standin ? 'standin' : 'self'}` : null

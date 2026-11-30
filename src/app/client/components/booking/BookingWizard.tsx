@@ -10,7 +10,7 @@ import { useBookingStore } from '@/lib/store/booking.store'
 import { setStep, resetBooking, loadResubmitDraft } from '@/lib/store/booking.store'
 import { bookingService } from '@/lib/services/client/booking.service'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
-import { bookingToResubmitDraft, canResubmitAgain, isAwaitingResubmit, isEditablePending, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
+import { bookingToResubmitDraft, isAwaitingResubmit, isEditablePending, isFinalRejection, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import { loadDraftFiles, saveDraftFiles } from '@/lib/store/booking-draft'
@@ -79,13 +79,13 @@ function ResubmitLoader({ onLoaded, onLoading }: {
       try {
         const booking = await bookingService.getBookingById(id) as BookingWithRelations
         if (cancelled) return
-        if (!booking || !(mode === 'edit' ? isEditablePending(booking) : isAwaitingResubmit(booking))) {
-          appToast.error(refusal)
+        if (booking && mode === 'resubmit' && isFinalRejection(booking)) {
+          appToast.error(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so the rejection is final. Make a new booking if you still need the delivery.`)
           router.replace('/client/booking')
           return
         }
-        if (mode === 'resubmit' && !canResubmitAgain(booking)) {
-          appToast.error(`This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed. Cancel it and make a new booking instead.`)
+        if (!booking || !(mode === 'edit' ? isEditablePending(booking) : isAwaitingResubmit(booking))) {
+          appToast.error(refusal)
           router.replace('/client/booking')
           return
         }

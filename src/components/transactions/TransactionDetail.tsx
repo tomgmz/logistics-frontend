@@ -287,7 +287,8 @@ export default function TransactionDetail({ booking, animated = true, showCrew =
           ? 'This booking was not approved by the General Manager.'
           : remarks || booking.cancelled_by
             ? 'This booking was not approved.'
-            : 'This booking was cancelled.'
+            // Shown as Rejected everywhere, like the status tag (user 2026-11-30).
+            : 'This booking was rejected.'
         return (
           <div className="flex items-start gap-2 rounded-xl px-4 py-3 text-sm"
             style={{ background: `${ERROR}10`, border: `1px solid ${ERROR}30`, color: ERROR }}>

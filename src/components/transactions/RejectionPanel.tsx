@@ -6,7 +6,7 @@ import { Pencil, XCircle } from 'lucide-react'
 
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import { bookingService } from '@/lib/services/client/booking.service'
-import { canResubmitAgain, isAwaitingResubmit, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
+import { isAwaitingResubmit, isOpenRejection, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
 import { useBookingClosed } from '@/lib/contract-status'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
@@ -18,8 +18,10 @@ import { BORDER_C, CYAN, ERROR, MUTED } from './transaction-theme'
  * back for review (Edit & Resubmit opens the booking wizard filled in with it),
  * or cancel it for good.
  *
- * Renders nothing unless the booking is a rejection still waiting on the client.
- * `compact` is the dashboard's Needs Your Attention row.
+ * Once it was resubmitted MAX_RESUBMISSIONS times the rejection is final (user
+ * 2026-11-30): the notice still shows, with no buttons — neither resubmitting
+ * nor cancelling is left to do. Renders nothing for any other booking.
+ * `compact` is the dashboard's Needs Your Attention row (buttons only).
  */
 export default function RejectionPanel({ booking, onUpdated, compact = false }: {
   booking:   BookingWithRelations
@@ -31,13 +33,14 @@ export default function RejectionPanel({ booking, onUpdated, compact = false }: 
   // Contract ended: cancelling still works, resubmitting does not.
   const bookingClosed = useBookingClosed()
 
-  if (!isAwaitingResubmit(booking)) return null
+  if (!isOpenRejection(booking)) return null
 
   const bookingId = booking.booking_id as string
   const reason    = booking.rejection_reason as string | null | undefined
   const byGm      = booking.gm_status === 'rejected'
-  // Already resubmitted the most times allowed: only Cancel is left.
-  const limitReached = !canResubmitAgain(booking)
+  // Already resubmitted the most times allowed: the rejection is final.
+  const limitReached = !isAwaitingResubmit(booking)
+  if (limitReached && compact) return null
 
   async function close() {
     setBusy(true)
@@ -71,7 +74,7 @@ export default function RejectionPanel({ booking, onUpdated, compact = false }: 
     </div>
   ) : (
     <div className="flex flex-wrap gap-2">
-      {!bookingClosed && !limitReached && (
+      {!bookingClosed && (
         <Link href={`/client/booking${bookingQuery({ booking_id: bookingId, reference_number: booking.reference_number as string | null | undefined }, 'resubmit')}`}
           className={`inline-flex items-center gap-1.5 rounded-lg font-bold ${btn}`}
           style={{ background: CYAN, color: '#000' }}>
@@ -101,11 +104,11 @@ export default function RejectionPanel({ booking, onUpdated, compact = false }: 
         {reason && <p className="text-[13px] text-white/85 whitespace-pre-wrap">Reason: {reason}</p>}
         <span className="text-[11px]" style={{ color: MUTED }}>
           {limitReached
-            ? `This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed. Cancel it, and make a new booking if you still need the delivery.`
+            ? `This booking was already resubmitted ${MAX_RESUBMISSIONS} times, the most allowed, so this rejection is final. Make a new booking if you still need the delivery.`
             : 'Edit the booking details and resubmit it for another review, or cancel it if you no longer need it.'}
         </span>
       </div>
-      {actions}
+      {!limitReached && actions}
     </div>
   )
 }

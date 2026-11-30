@@ -3,13 +3,12 @@ import { makeDefaultGroup, type DropoffSection, type ItemGroup } from '@/lib/sto
 import { dimensionUnit, fromCm } from '@/lib/cargo/units'
 
 /**
- * Whether a booking is an 8338 rejection still waiting on the client — the
- * bookings that get Edit & Resubmit and Cancel buttons. Mirrors the backend's
- * `isAwaitingClientAfterRejection`: turned down by the General Manager or
- * cancelled by the Company Administrator, never crewed, not yet closed by the
- * client.
+ * Whether a booking is an 8338 rejection the client has not closed: turned
+ * down by the General Manager or cancelled by the Company Administrator, never
+ * crewed. Mirrors the backend's `isRejectedByUs`. The rejection notice shows
+ * for all of these; the buttons only while `isAwaitingResubmit`.
  */
-export function isAwaitingResubmit(b: BookingWithRelations): boolean {
+export function isOpenRejection(b: BookingWithRelations): boolean {
   return String(b.status).toLowerCase() === 'cancelled'
     && !b.client_closed_at
     && b.ops_status !== 'assigned'
@@ -19,10 +18,25 @@ export function isAwaitingResubmit(b: BookingWithRelations): boolean {
 /** How many times one booking can be corrected and resubmitted (server: MAX_RESUBMISSIONS). */
 export const MAX_RESUBMISSIONS = 3
 
-/** Whether the client may still correct and resubmit it; otherwise only Cancel is left. */
-export function canResubmitAgain(b: BookingWithRelations): boolean {
-  const used = Number((b as { resubmission_count?: unknown }).resubmission_count ?? 0) || 0
-  return isAwaitingResubmit(b) && used < MAX_RESUBMISSIONS
+/** How many times this booking was already corrected and resubmitted. */
+export function resubmissionsUsed(b: BookingWithRelations): number {
+  return Number((b as { resubmission_count?: unknown }).resubmission_count ?? 0) || 0
+}
+
+/**
+ * Whether a rejection still waits on the client: the bookings that get Edit &
+ * Resubmit and Cancel Booking, and sit in Needs Your Attention. Once it was
+ * resubmitted MAX_RESUBMISSIONS times the rejection is final (user
+ * 2026-11-30): no buttons, nothing left to act on. Mirrors the backend's
+ * `isAwaitingClientAfterRejection`.
+ */
+export function isAwaitingResubmit(b: BookingWithRelations): boolean {
+  return isOpenRejection(b) && resubmissionsUsed(b) < MAX_RESUBMISSIONS
+}
+
+/** A rejection that used up every resubmission: final, nothing for the client to do. */
+export function isFinalRejection(b: BookingWithRelations): boolean {
+  return isOpenRejection(b) && resubmissionsUsed(b) >= MAX_RESUBMISSIONS
 }
 
 /**

@@ -2182,10 +2182,10 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
         // and the admin status endpoint both store them and send them on to the
         // client with the rejection notification.
         description={
-          'This booking will be cancelled and the client notified. Your remarks are sent to them, so explain why it was not approved.' +
-          // The client's last chance was used: after this they can only cancel it.
+          'This booking will be rejected and the client notified. Your remarks are sent to them, so explain why it was not approved.' +
+          // The client's last chance was used: this rejection is final (no resubmit, no cancel).
           (detail && resubmissionsOf(detail) >= MAX_RESUBMISSIONS
-            ? ` It was already resubmitted ${MAX_RESUBMISSIONS} times, so the client cannot resubmit it again; they would have to make a new booking.`
+            ? ` It was already resubmitted ${MAX_RESUBMISSIONS} times, so this rejection is final: the client cannot resubmit it again and would have to make a new booking.`
             : '')
         }
         remarksLabel="Remarks — why this booking was not approved"
