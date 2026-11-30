@@ -75,7 +75,6 @@ function capacityOf(truck: TruckType): VehicleCapacity | null {
     bedLengthMM:       m.length_mm      ?? null,
     bedWidthMM:        m.width_mm       ?? null,
     bedHeightMM:       m.height_mm      ?? null,
-    stackableFriendly: m.stackable_friendly,
   }
 }
 
@@ -308,7 +307,6 @@ function FitBadges({
           {fit.tripsNeeded > 1 && <Badge tone="muted">{fit.tripsNeeded} trips needed</Badge>}
         </>
       )}
-      {fit.stackingMismatch && <Badge tone="amber">Not stackable-friendly</Badge>}
     </>
   )
 }

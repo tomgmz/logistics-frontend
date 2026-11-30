@@ -47,7 +47,6 @@ interface ModelFormState {
   width_mm:           string
   height_mm:          string
   suitable_for:       string
-  stackable_friendly: boolean
   max_volume_cbm:     string
   max_weight_kg:      string
   max_length_cm:      string
@@ -62,7 +61,6 @@ function emptyModelForm(): ModelFormState {
     width_mm:           '',
     height_mm:          '',
     suitable_for:       '',
-    stackable_friendly: false,
     max_volume_cbm:     '',
     max_weight_kg:      '',
     max_length_cm:      '',
@@ -78,7 +76,6 @@ function modelToForm(m: TruckModel): ModelFormState {
     width_mm:           m.width_mm  != null ? String(m.width_mm)  : '',
     height_mm:          m.height_mm != null ? String(m.height_mm) : '',
     suitable_for:       m.suitable_for        ?? '',
-    stackable_friendly: m.stackable_friendly  ?? false,
     max_volume_cbm:     m.max_volume_cbm != null ? String(m.max_volume_cbm) : '',
     max_weight_kg:      m.max_weight_kg  != null ? String(m.max_weight_kg)  : '',
     max_length_cm:      m.max_length_cm  != null ? String(m.max_length_cm)  : '',
@@ -266,7 +263,6 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
       width_mm:           form.width_mm,
       height_mm:          form.height_mm,
       suitable_for:       form.suitable_for.trim(),
-      stackable_friendly: form.stackable_friendly,
       max_volume_cbm:     form.max_volume_cbm,
       max_weight_kg:      form.max_weight_kg,
       max_length_cm:      form.max_length_cm,
@@ -354,8 +350,7 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
         width_mm:           parseInt(form.width_mm, 10),
         height_mm:          parseInt(form.height_mm, 10),
         suitable_for:       form.suitable_for.trim(),
-        stackable_friendly: form.stackable_friendly,
-        max_volume_cbm:     parseFloat(form.max_volume_cbm),
+          max_volume_cbm:     parseFloat(form.max_volume_cbm),
         max_weight_kg:      parseFloat(form.max_weight_kg),
         max_length_cm:      parseFloat(form.max_length_cm),
         image_url:          finalUrl,
@@ -497,7 +492,6 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                     <th className="hidden md:table-cell">cargo bed (mm)</th>
                     <th>max weight</th>
                     <th className="hidden md:table-cell">max volume</th>
-                    <th className="hidden lg:table-cell">stackable</th>
                     {archivedView && <th className="whitespace-nowrap">archived on</th>}
                     <th className="text-right">actions</th>
                   </tr>
@@ -516,11 +510,6 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                       </td>
                       <td className="hidden md:table-cell tabular-nums">
                         {m.max_volume_cbm != null ? `${m.max_volume_cbm} cbm` : '—'}
-                      </td>
-                      <td className="hidden lg:table-cell">
-                        {m.stackable_friendly
-                          ? <span className="text-[#3af626]">Yes</span>
-                          : <span className="text-[#818181]">No</span>}
                       </td>
                       {archivedView && (
                         <td className="whitespace-nowrap">
@@ -774,24 +763,6 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                   )}
                 </div>
 
-                {/* Stackable toggle */}
-                <label className="flex items-center gap-3 cursor-pointer select-none">
-                  <div
-                    className="w-9 h-5 rounded-full border transition-colors relative shrink-0"
-                    style={{
-                      background:  form.stackable_friendly ? 'var(--color-cyan)' : 'rgba(255,255,255,0.08)',
-                      borderColor: form.stackable_friendly ? 'var(--color-cyan)' : 'rgba(255,255,255,0.12)',
-                    }}
-                    onClick={() => setForm((f) => ({ ...f, stackable_friendly: !f.stackable_friendly }))}
-                  >
-                    <div
-                      className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-transform shadow"
-                      style={{ transform: form.stackable_friendly ? 'translateX(18px)' : 'translateX(2px)' }}
-                    />
-                  </div>
-                  <span className="text-sm text-white/70">Stackable friendly</span>
-                </label>
-
                 {/* API / server error */}
                 {touched && fieldErrors.name && actionBusy === false && (
                   <p className="text-xs text-red-400 border border-red-500/25 rounded-lg px-3 py-2 bg-red-500/10">
@@ -897,7 +868,6 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
                     ['Max volume',      viewModel.max_volume_cbm != null ? `${viewModel.max_volume_cbm} cbm` : '—'],
                     ['Max length',      viewModel.max_length_cm  != null ? `${viewModel.max_length_cm} cm` : '—'],
                     ['Suitable for',    viewModel.suitable_for || '—'],
-                    ['Stackable',       viewModel.stackable_friendly ? 'Yes' : 'No'],
                     ['Added',           viewModel.created_at ? new Date(viewModel.created_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—'],
                     ...(viewModel.archived_at ? [['Archived', new Date(viewModel.archived_at).toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })] as const] : []),
                   ] as const).map(([label, value]) => (

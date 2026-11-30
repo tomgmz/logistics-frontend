@@ -22,7 +22,7 @@ import { formatCallClock, formatDriverCall } from './DriverCallTime'
  * (required) → On the road → Delivered → Completed.
  *
  * Done steps keep their time and what was decided; the current step opens into
- * a card that says who acts and holds the one action that moves the booking on
+ * a card that says whether it is the viewer's step and holds the one action that moves the booking on
  * (passed in by the panel, which owns the handlers); later steps are greyed.
  * A rejected, cancelled or failed booking stops at the step it reached.
  */
@@ -59,15 +59,6 @@ const ICONS: Record<StepKey, LucideIcon> = {
   on_the_road: Navigation,
   delivered:   PackageCheck,
   completed:   BadgeCheck,
-}
-
-/** Who moves each step on. Full role names, never abbreviations. */
-const OWNER: Partial<Record<StepKey, string>> = {
-  approval:    'General Manager',
-  assignment:  'Operations Manager',
-  call_time:   'Operations Manager',
-  on_the_road: 'Driver',
-  completed:   'Client',
 }
 
 const RAIL_IDLE = '#424242'
@@ -329,7 +320,6 @@ export default function BookingProgress({ booking, crewLine, dropoffs, actions =
           const titleColor = state === 'done' ? 'text-white/85' : isFocus ? 'text-white' : state === 'stopped' ? '' : 'text-[#818181]'
           const body = isFocus ? currentBody(key, booking, dropoffs) : null
           const action = isFocus ? actions[key] : null
-          const owner = OWNER[key]
           return (
             <motion.li key={key} aria-current={isFocus ? 'step' : undefined} className="flex gap-3"
               // The current step never leaves, so it is never clipped (its ring
@@ -376,12 +366,10 @@ export default function BookingProgress({ booking, crewLine, dropoffs, actions =
                 {isFocus && body && (
                   <div className="mt-2.5 rounded-xl border p-3 space-y-3"
                     style={{ borderColor: `${PALETTE.cyan}40`, background: `linear-gradient(180deg, ${PALETTE.cyan}0d, transparent 70%)` }}>
-                    {owner && (
-                      <p className="text-[11px] font-bold uppercase leading-none">
-                        {action
-                          ? <span style={{ color: PALETTE.cyan }}>Your step</span>
-                          : <span className="text-[#818181]">Waiting on the {owner}</span>}
-                        {action && <span className="text-[#818181]"> · {owner}</span>}
+                    {/* No role named here (user 2026-12-01): only whether it is the viewer's move. */}
+                    {action && (
+                      <p className="text-[11px] font-bold uppercase leading-none" style={{ color: PALETTE.cyan }}>
+                        Your step
                       </p>
                     )}
                     <p className="text-[13px] leading-snug text-white/75">{body.text}</p>

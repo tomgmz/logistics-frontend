@@ -3,7 +3,6 @@ export interface TruckModel {
   name:               string
   vehicle_type?:         string | null
   suitable_for?:      string | null
-  stackable_friendly: boolean
   max_volume_cbm?:    number | null
   max_weight_kg?:     number | null
   max_length_cm?:     number | null

@@ -40,7 +40,6 @@ export interface VehicleCapacity {
   bedLengthMM?:      number | null
   bedWidthMM?:       number | null
   bedHeightMM?:      number | null
-  stackableFriendly: boolean
 }
 
 /**
@@ -116,8 +115,6 @@ export interface FitAssessment {
   /** A sensible pick: fits, and not squeezed in. */
   isSuggested:     boolean
   tripsNeeded:     number
-  /** Non-stackable cargo on a truck that is not stackable-friendly. */
-  stackingMismatch: boolean
 }
 
 export function assessFit(vehicle: VehicleCapacity, cargo: CargoSummary): FitAssessment {
@@ -155,8 +152,11 @@ export function assessFit(vehicle: VehicleCapacity, cargo: CargoSummary): FitAss
         continue
       }
       worstCase = Math.min(worstCase, perLayer)
-      // Stackable pallets double-deck, but only on a truck built for it.
-      const layers = f.stackable && vehicle.stackableFriendly ? 2 : 1
+      // Stackable cargo double-decks when two fit under the roof (no roof
+      // height known: allowed). Stacking belongs to the cargo; the body only
+      // limits it by height. Same rule as the server's lib/cargo-capacity.ts.
+      const twoFit = !vehicle.bedHeightMM || f.heightCm * 2 * 10 <= vehicle.bedHeightMM
+      const layers = f.stackable && twoFit ? 2 : 1
       positionsNeeded += Math.ceil(f.count / layers)
     }
 
@@ -210,6 +210,5 @@ export function assessFit(vehicle: VehicleCapacity, cargo: CargoSummary): FitAss
       vUtil <= COMFORTABLE_UTILISATION,
     // No number of trips loads an item that does not fit through the door.
     tripsNeeded: doesNotFit ? 0 : tripsNeeded,
-    stackingMismatch: cargo.hasNonStackable && !vehicle.stackableFriendly,
   }
 }

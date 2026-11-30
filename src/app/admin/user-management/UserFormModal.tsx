@@ -727,7 +727,13 @@ export default function UserFormModal({
       )
       onSaved()
     } catch (err: unknown) {
-      const { message, fieldErrors: fe } = extractApiError(err)
+      const { message: rawMessage, fieldErrors: fe } = extractApiError(err)
+      // The server's one-account-per-company refusal belongs under Company Name.
+      let message = rawMessage
+      if (/company name/i.test(rawMessage) && /already uses/i.test(rawMessage)) {
+        fe.company_name = rawMessage
+        message = ''
+      }
       setFieldErrors(fe)
       // The server's own license checks: show what it found, so the note can answer it.
       const serverIssues = (err as { response?: { data?: { issues?: unknown } } })?.response?.data?.issues

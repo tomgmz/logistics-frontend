@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from 'react'
 
-import { tripService, type DriverCallCheck } from '@/lib/services/admin/trip.service'
+import { tripService } from '@/lib/services/admin/trip.service'
 import { appToast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { writeAccess } from '@/components/layout/ModuleAccess'
 import { PALETTE } from '@/lib/palette'
 import { GREY_BUTTON_STYLE, TEAL_BUTTON_CLASS, TEAL_BUTTON_STYLE } from './BookingDetailParts'
 import Dropdown from '@/components/ui/Dropdown'
+import DatePicker from '@/components/ui/DatePicker'
+import { phDay } from '@/lib/ph-date'
+import { nowDate } from '@/app/utils/serverTime'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
 import { FieldError, errorBorder } from '@/components/ui/FieldError'
 
@@ -24,11 +27,11 @@ import { FieldError, errorBorder } from '@/components/ui/FieldError'
  * can start without it or earlier. The app reminds the drivers 1 hour before.
  * Editable until the delivery starts.
  *
- * It has its own day (user 2026-11-17): the booking day or the day before, so a
- * 12:00 AM pick-up can have a 10:00 PM call the night before. The server
- * refuses the same rules. While picking, the drive time from the parking at
- * that hour is checked and a warning shows when it would miss the pick-up
- * (never a block).
+ * It has its own date (user 2026-11-17; any day up to the booking day since
+ * 2026-12-01): picked on a calendar where only today and the days after the
+ * booking day are locked, so a 12:00 AM pick-up can have a 10:00 PM call the
+ * night before, and a far pick-up can leave days earlier. The server refuses
+ * the same rules.
  */
 
 interface Props {
@@ -76,13 +79,6 @@ function join(hour: number, minute: number, pm: boolean): string {
   return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 }
 
-/** A calendar day moved by `n` days. */
-function shiftDay(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + n)
-  return d.toISOString().slice(0, 10)
-}
-
 /** "Tue, Nov 11". */
 function formatDay(day: string): string {
   const d = new Date(`${day}T00:00:00Z`)
@@ -99,7 +95,8 @@ function phMs(day: string, hhmm: string): number {
 export function formatDriverCall(time: string | null | undefined, day: string | null | undefined, scheduleDay: string | null | undefined): string {
   const clock = formatCallClock(time)
   if (!day || !scheduleDay || day === scheduleDay) return clock
-  return `${clock}, ${formatDay(day)} (day before)`
+  const before = Math.round((Date.parse(`${scheduleDay}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000)
+  return `${clock}, ${formatDay(day)} (${before === 1 ? 'day before' : `${before} days before`})`
 }
 
 /** What's wrong with the picked call, or null. */
@@ -121,43 +118,24 @@ function defaultCall(scheduleDay: string, clientCallTime: string | null | undefi
   return { day: ph.toISOString().slice(0, 10), time: ph.toISOString().slice(11, 16) }
 }
 
-/** "9:05 AM" from an ISO instant, Manila. */
-function clockOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
-}
-
-/** The drive-time check in words; `late` = it would miss the pick-up. */
-function checkText(c: DriverCallCheck | null): { text: string; late: boolean } | null {
-  if (!c) return null
-  if (c.reason === 'no_parking') return { text: "No parking position on record yet, so the drive time can't be checked.", late: false }
-  if (c.drive_minutes == null || !c.arrives_at) return null
-  const drive = c.drive_minutes >= 60
-    ? `${Math.floor(c.drive_minutes / 60)} h ${c.drive_minutes % 60} min`
-    : `${c.drive_minutes} min`
-  const base = `Driving from the parking takes about ${drive} at that hour, arriving around ${clockOf(c.arrives_at)}`
-  if (c.late_minutes != null && c.late_minutes > 0) {
-    return { text: `${base}: about ${c.late_minutes} min after the client's pick-up time. Pick an earlier time, or allow for it.`, late: true }
-  }
-  return { text: `${base}, in time for the pick-up. Allow extra for the pre-trip checks.`, late: false }
-}
-
+// One height for the calendar box and the three time boxes, so they line up.
 const selectClass =
-  'rounded-lg border border-white/10 bg-[#1a1a1a] text-sm text-white px-2 py-2 outline-none ' +
+  'w-full h-10 rounded-lg border border-white/10 bg-[#1a1a1a] text-sm text-white px-2 py-2 outline-none ' +
   'focus:border-[var(--color-cyan)]/50 disabled:opacity-50'
+const fieldLabel = 'block text-[11px] font-bold uppercase text-white/40 mb-1'
 
 export default function DriverCallTime({
   bookingId, clientCallTime, scheduleDate, driverCallTime, driverCallDate, canEdit, allowed = true, editable,
   onSaved, variant = 'card',
 }: Props) {
   const scheduleDay = (scheduleDate ?? '').slice(0, 10)
-  const dayBefore   = scheduleDay ? shiftDay(scheduleDay, -1) : ''
+  const today       = phDay(nowDate())
   const [saved, setSaved]       = useState<string | null>(driverCallTime ? driverCallTime.slice(0, 5) : null)
   const [savedDay, setSavedDay] = useState<string | null>(driverCallTime ? (driverCallDate ?? scheduleDay) : null)
   const [editing, setEditing]   = useState(false)
   const [saving, setSaving]     = useState(false)
   const [draft, setDraft]       = useState(() => split(saved ?? defaultCall(scheduleDay, clientCallTime).time))
   const [draftDay, setDraftDay] = useState(savedDay ?? defaultCall(scheduleDay, clientCallTime).day)
-  const [check, setCheck]       = useState<DriverCallCheck | null>(null)
   const [showErrors, setShowErrors] = useState(false)
   // The pick as editing began: Cancel after a change asks first, Save asks once
   // more because the driver is reminded at this time (user 2026-11-27).
@@ -167,12 +145,13 @@ export default function DriverCallTime({
   // booking when the other copy (or someone else) saves, unless mid-edit.
   const propTime = driverCallTime ? driverCallTime.slice(0, 5) : null
   const propDay  = driverCallTime ? (driverCallDate ?? scheduleDay) : null
+  // Leaving edit mode re-reads it too: after a save the booking already holds
+  // the new value, after a cancel the saved one.
   useEffect(() => {
     if (editing) return
     setSaved(propTime)
     setSavedDay(propDay)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [propTime, propDay])
+  }, [propTime, propDay, editing])
 
   const canChange  = canEdit && editable
   const draftTime  = join(draft.hour, draft.minute, draft.pm)
@@ -186,23 +165,8 @@ export default function DriverCallTime({
     setDraftDay(savedDay ?? g.day)
     setCallStart(`${savedDay ?? g.day}|${saved ?? g.time}`)
     setShowErrors(false)
-    setCheck(null)
     setEditing(true)
   }
-
-  // The drive time at the picked hour, once the pick stops changing. Only a
-  // valid pick is checked (one Google call each, cached by the server).
-  useEffect(() => {
-    if (!editing || draftError || !draftDay) { setCheck(null); return }
-    let live = true
-    const t = setTimeout(() => {
-      tripService.checkDriverCall(bookingId, draftDay, draftTime)
-        .then((c) => { if (live) setCheck(c) })
-        .catch(() => { if (live) setCheck(null) })
-    }, 600)
-    return () => { live = false; clearTimeout(t) }
-  }, [editing, draftError, draftDay, draftTime, bookingId])
-  const warning = editing && !draftError ? checkText(check) : null
 
   const save = async (value: string, day: string) => {
     setSaving(true)
@@ -247,34 +211,36 @@ export default function DriverCallTime({
       {callGuard.modal}
       {editing && (
         <>
-          <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Dropdown aria-label="Day" value={draftDay} disabled={saving || !scheduleDay}
-              onChange={(e) => setDraftDay(e.target.value)} className={`${selectClass} ${errClass}`}>
-              <option value={scheduleDay}>{formatDay(scheduleDay)} (booking day)</option>
-              <option value={dayBefore}>{formatDay(dayBefore)} (day before)</option>
-            </Dropdown>
-            <Dropdown aria-label="Hour" value={draft.hour} disabled={saving}
-              onChange={(e) => setDraft((d) => ({ ...d, hour: Number(e.target.value) }))} className={`${selectClass} ${errClass}`}>
-              {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
-            </Dropdown>
-            <span className="text-white/40">:</span>
-            <Dropdown aria-label="Minute" value={draft.minute} disabled={saving}
-              onChange={(e) => setDraft((d) => ({ ...d, minute: Number(e.target.value) }))} className={`${selectClass} ${errClass}`}>
-              {MINUTES.map((m) => <option key={m} value={m}>{String(m).padStart(2, '0')}</option>)}
-            </Dropdown>
-            <Dropdown aria-label="AM or PM" value={draft.pm ? 'PM' : 'AM'} disabled={saving}
-              onChange={(e) => setDraft((d) => ({ ...d, pm: e.target.value === 'PM' }))} className={`${selectClass} ${errClass}`}>
-              <option value="AM">AM</option>
-              <option value="PM">PM</option>
-            </Dropdown>
-          </div>
-          <FieldError>{showErrors ? draftError : null}</FieldError>
-          {warning && (
-            <p className="mt-1.5 text-xs leading-snug" style={{ color: warning.late ? PALETTE.orange : '#9a9a9a' }}>
-              {warning.text}
-            </p>
-          )}
+          <div className="space-y-2">
+            {/* Date on its own row, the time below on one even grid, so the
+                boxes line up at every width (no wrapping row). */}
+            <div>
+              <span className={fieldLabel}>Date</span>
+              <DatePicker aria-label="Call date" value={draftDay} disabled={saving || !scheduleDay}
+                min={today < scheduleDay ? today : scheduleDay} max={scheduleDay}
+                onChange={(v) => { if (v) setDraftDay(v) }}
+                invalid={!!(showErrors && draftError)} className={`${selectClass} ${errClass}`} />
+            </div>
+            <div>
+              <span className={fieldLabel}>Time</span>
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                <Dropdown aria-label="Hour" value={draft.hour} disabled={saving}
+                  onChange={(e) => setDraft((d) => ({ ...d, hour: Number(e.target.value) }))} className={`${selectClass} ${errClass}`}>
+                  {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
+                </Dropdown>
+                <span className="text-white/40">:</span>
+                <Dropdown aria-label="Minute" value={draft.minute} disabled={saving}
+                  onChange={(e) => setDraft((d) => ({ ...d, minute: Number(e.target.value) }))} className={`${selectClass} ${errClass}`}>
+                  {MINUTES.map((m) => <option key={m} value={m}>{String(m).padStart(2, '0')}</option>)}
+                </Dropdown>
+                <Dropdown aria-label="AM or PM" value={draft.pm ? 'PM' : 'AM'} disabled={saving}
+                  onChange={(e) => setDraft((d) => ({ ...d, pm: e.target.value === 'PM' }))} className={`${selectClass} ${errClass}`}>
+                  <option value="AM">AM</option>
+                  <option value="PM">PM</option>
+                </Dropdown>
+              </div>
+            </div>
+            <FieldError>{showErrors ? draftError : null}</FieldError>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => callGuard.requestClose(() => setEditing(false))} disabled={saving} className={smallBtn} style={GREY_BUTTON_STYLE}>
