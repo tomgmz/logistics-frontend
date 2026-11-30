@@ -1,7 +1,7 @@
 'use client'
 
 import { ReactNode, useEffect } from 'react'
-import { CalendarRange, Files, MapPin, LayoutDashboard, Ticket, TriangleAlert } from 'lucide-react'
+import { CalendarRange, Files, History, MapPin, LayoutDashboard, Ticket, TriangleAlert } from 'lucide-react'
 import { archiveNavItem } from '@/components/archive/archiveNav'
 import ReusableDashboardShell from '@/components/layout/ReusableDashboardShell'
 import { useAuthStore } from '@/lib/store/auth.store'
@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   { href: '/operations_admin/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> },
   { href: '/operations_admin/booking-management', label: 'Booking Management', icon: <CalendarRange size={20} /> },
   { href: '/operations_admin/transit-tracking', label: 'Transit Tracking', icon: <MapPin size={20} /> },
+  { href: '/operations_admin/transaction-history', label: 'Transaction History', icon: <History size={20} /> },
   { href: '/operations_admin/reports', label: 'Reports', icon: <TriangleAlert size={20} /> },
   { href: '/operations_admin/document-management', label: 'Document Management', icon: <Files size={20} /> },
   { href: '/operations_admin/support-tickets', label: 'Support', icon: <Ticket size={20} /> },

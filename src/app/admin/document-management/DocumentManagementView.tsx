@@ -461,8 +461,8 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
   }
 
   // The Company Administrator and the General Manager open the booking in
-  // Transaction History; the Operations Manager has no such page, so theirs is
-  // Booking Management.
+  // Transaction History. The Operations Manager has that page too (2026-11-30)
+  // but opens Booking Management, where they can still act on the booking.
   // The Fleet Manager has no booking page (2026-11-11), so no Open Booking there.
   const bookingHref = (d: LibraryDocument | null) =>
     !d?.booking_id || portal === 'fleet_admin' ? null

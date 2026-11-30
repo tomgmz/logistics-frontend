@@ -128,7 +128,7 @@ export const MODULES_BY_ROLE: Record<ManagedRole, ModuleKey[]> = {
   ],
   // No booking-management (user 2026-11-11): vehicles are readied in Vehicle Management.
   fleet_manager: ['vehicle-management', 'transit-tracking', 'reports', 'document-management'],
-  operations_manager: ['booking-management', 'vehicle-management', 'document-management', 'transit-tracking', 'reports', 'support-tickets'],
+  operations_manager: ['booking-management', 'vehicle-management', 'transaction-history', 'document-management', 'transit-tracking', 'reports', 'support-tickets'],
 }
 
 // Default access tier per role per module — mirror of the backend
@@ -165,6 +165,8 @@ export const ROLE_MODULE_DEFAULTS: Record<ManagedRole, Partial<Record<ModuleKey,
   operations_manager: {
     'booking-management':  'all',
     'vehicle-management':  'read',
+    // Read Only, like every role that has it (2026-11-30).
+    'transaction-history': 'read',
     'document-management': 'all',
     'transit-tracking':    'read',
     'reports':             'all',

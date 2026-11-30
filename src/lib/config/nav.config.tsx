@@ -45,6 +45,7 @@ export const NAV_ITEMS_BY_ROLE: Record<string, { href: string; label: string; ic
     { href: '/operations_admin/dashboard', label: 'Dashboard', icon: <LayoutDashboard size={20} /> },
     { href: '/operations_admin/booking-management', label: 'Booking Management', icon: <CalendarRange size={20} /> },
     { href: '/operations_admin/transit-tracking', label: 'Transit Tracking', icon: <MapPin size={20} /> },
+    { href: '/operations_admin/transaction-history', label: 'Transaction History', icon: <History size={20} /> },
     { href: '/operations_admin/document-management', label: 'Document Management', icon: <Files size={20} /> },
   ],
 }
