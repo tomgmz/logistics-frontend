@@ -7,7 +7,6 @@ import { ChevronRight, KeyRound, Lock, UserCheck, Users } from 'lucide-react'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import {
   itAccountsService,
-  type AttentionAccount,
   type ItAccountsOverview,
 } from '@/lib/services/admin/it-dashboard.service'
 import ItAdminHandoverPanel from '@/components/admin/ItAdminHandoverPanel'
@@ -16,19 +15,18 @@ import { TruncatedText } from '@/components/ui/TruncatedText'
 import { cachedData, storeData } from '@/lib/query/useApiQuery'
 import { roleLabel } from '@/lib/roles'
 import { maskText } from '@/lib/masked-id'
-import { formatDate, formatDateTime } from '@/app/utils/timeFormat'
+import { formatDate } from '@/app/utils/timeFormat'
 
 /**
  * IT Administrator dashboard: an overview of their own module, User Management,
  * and the IT Administrator handover (user 2026-12-01: "just the overview of his
  * own module and the handover function"). Same idea as Okta's admin Overview
  * and the Microsoft 365 admin home: account counts, who is locked, the password
- * resets waiting, and accounts nobody uses. Deliveries and fleet figures belong
+ * resets waiting. Deliveries and fleet figures belong
  * to the operations roles' dashboards and are no longer shown here.
  *
  *   stat cards ×4
- *   Accounts by role  │ Needs attention
- *   Newest accounts   │
+ *   Accounts by role  │ Newest accounts
  *   ──────────── IT Administrator handover ────────────
  */
 
@@ -43,22 +41,6 @@ const MUTED  = '#818181'
 
 const en = (v: number) => v.toLocaleString('en-PH')
 const accountHref = (email: string) => `${MODULE}?account=${maskText('account', email)}`
-
-const REASON: Record<AttentionAccount['reason'], { label: string; color: string }> = {
-  locked:             { label: 'Locked',            color: RED    },
-  temporarily_locked: { label: 'Locked for now',    color: YELLOW },
-  never_signed_in:    { label: 'Never signed in',   color: CYAN   },
-  dormant:            { label: 'Not used lately',   color: MUTED  },
-}
-
-function reasonDetail(a: AttentionAccount, dormantDays: number): string {
-  switch (a.reason) {
-    case 'locked':             return 'Too many wrong passwords. Unlock it in User Management.'
-    case 'temporarily_locked': return a.since ? `Unlocks by itself at ${formatDateTime(a.since)}` : 'Unlocks by itself shortly'
-    case 'never_signed_in':    return a.since ? `Created ${formatDate(a.since)}` : 'Has not signed in yet'
-    case 'dormant':            return a.since ? `Last signed in ${formatDate(a.since)} (over ${dormantDays} days)` : `No sign-in for over ${dormantDays} days`
-  }
-}
 
 function StatCard({ href, icon, color, value, label, hint }: {
   href: string; icon: ReactNode; color: string; value: number; label: string; hint: string
@@ -128,50 +110,6 @@ function ByRoleCard({ o }: { o: ItAccountsOverview }) {
           </tbody>
         </table>
       </div>
-    </section>
-  )
-}
-
-function AttentionCard({ o }: { o: ItAccountsOverview }) {
-  const more = o.attention_total - o.attention.length
-  return (
-    <section className={`${CARD} flex min-w-0 flex-col overflow-hidden`}>
-      <CardHeader title="Needs attention" action={o.attention_total > 0 ? <span className="text-sm text-[#818181]">{en(o.attention_total)}</span> : undefined} />
-      {o.attention.length === 0 ? (
-        <p className="px-5 py-8 text-center text-sm text-[#818181]">
-          Every account is signing in normally. Nothing is locked or unused.
-        </p>
-      ) : (
-        <ul className="divide-y-[0.5px] divide-[#2a2a2a]">
-          {o.attention.map((a) => {
-            const r = REASON[a.reason]
-            return (
-              <li key={a.user_id}>
-                <Link
-                  href={accountHref(a.email)}
-                  className="flex items-center gap-3 px-5 py-3 outline-none focus-visible:bg-white/5 [@media(hover:hover)]:hover:bg-white/5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <TruncatedText className="block font-semibold text-[#4df9ed]">{a.name}</TruncatedText>
-                    <TruncatedText className="block text-xs text-[#bdbdbd]">{`${roleLabel(a.role)} · ${reasonDetail(a, o.totals.dormant_days)}`}</TruncatedText>
-                  </div>
-                  <span
-                    className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium"
-                    style={{ color: r.color, background: `${r.color}14`, border: `1px solid ${r.color}40` }}
-                  >
-                    {r.label}
-                  </span>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      {more > 0 && (
-        <div className="mt-auto border-t-[0.5px] border-[#424242] px-5 py-3">
-          <ModuleLink>{`${en(more)} more in User Management`}</ModuleLink>
-        </div>
-      )}
     </section>
   )
 }
@@ -293,13 +231,8 @@ export default function ItAdminDashboard() {
             </div>
 
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-12 3xl:gap-4">
-              <div className="flex min-w-0 flex-col gap-3 xl:col-span-7 3xl:gap-4">
-                <ByRoleCard o={overview} />
-                <RecentCard o={overview} />
-              </div>
-              <div className="flex min-w-0 xl:col-span-5 [&>section]:flex-1">
-                <AttentionCard o={overview} />
-              </div>
+              <div className="flex min-w-0 xl:col-span-7 [&>section]:flex-1"><ByRoleCard o={overview} /></div>
+              <div className="flex min-w-0 xl:col-span-5 [&>section]:flex-1"><RecentCard o={overview} /></div>
             </div>
           </>
         )}

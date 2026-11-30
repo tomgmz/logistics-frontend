@@ -198,26 +198,13 @@ export interface ManagedRoleCounts {
   total:       number
 }
 
-export type AttentionReason = 'locked' | 'temporarily_locked' | 'never_signed_in' | 'dormant'
-
-export interface AttentionAccount {
-  user_id: string
-  name:    string
-  email:   string
-  role:    ManagedStaffRole
-  reason:  AttentionReason
-  since:   string | null
-}
-
 export interface ItAccountsOverview {
   generated_at: string
   totals: {
     accounts: number; active: number; deactivated: number; locked: number
-    resets_waiting: number; never_signed_in: number; dormant: number; dormant_days: number
+    resets_waiting: number
   }
   by_role:         ManagedRoleCounts[]
-  attention:       AttentionAccount[]
-  attention_total: number
   recent:          (StaffAccount & { role: ManagedStaffRole })[]
 }
 
