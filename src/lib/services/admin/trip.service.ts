@@ -126,23 +126,6 @@ export const tripService = {
     )
     return { time: data.data.driver_call_time, date: data.data.driver_call_date ?? null }
   },
-
-  /** Drive time from the parking to the pick-up if the driver leaves at that call (a warning only). */
-  checkDriverCall: async (bookingId: string, date: string, time: string) => {
-    const { data } = await proxyApi.get<ApiResponse<DriverCallCheck>>(
-      `${B}/${bookingId}/driver-call-check`, { params: { date, time } },
-    )
-    return data.data
-  },
-}
-
-export interface DriverCallCheck {
-  drive_minutes: number | null
-  arrives_at:    string | null
-  pickup_at:     string | null
-  /** Minutes after the client's pick-up time (≤ 0 = in time). */
-  late_minutes:  number | null
-  reason?:       'no_parking' | 'no_pickup_point' | 'no_route'
 }
 
 /* ── Reading a plan ───────────────────────────────────────────────────────── */

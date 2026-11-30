@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeftRight, Clock, Mail, ShieldAlert, UserPlus, UserX, XCircle } from 'lucide-react'
+import { ArrowLeftRight, Ban, Clock, Mail, RotateCcw, ShieldAlert, UserPlus, UserX, XCircle } from 'lucide-react'
 import ItAdminTransitionModal from '@/components/admin/ItAdminTransitionModal'
+import RevokeItAdminModal from '@/components/admin/RevokeItAdminModal'
 import ReusableModal, { RemarksModal } from '@/components/layout/ReusableModal'
 import { itAdminService, type ITAdminHandoverStatus } from '@/lib/services/admin/user-management.service'
 import { extractApiError } from '@/lib/api-error'
@@ -55,6 +56,12 @@ const BTN =
  * (a reason, then the IT Administrator is emailed and has the waiting period to
  * cancel), or **Add the IT Administrator** when there is none at all. During the
  * wait the IT Administrator's own panel says so, with Cancel Handover.
+ *
+ * Immediate revocation (2026-12-01): wherever the General Manager does not yet
+ * hold the role, **Deactivate** (reason + their own password) suspends the IT
+ * Administrator at once and makes the General Manager the stand-in, for a
+ * dismissal or a stolen account. While no new IT Administrator has confirmed,
+ * **Activate** brings the same account back.
  */
 
 function ago(iso: string | null) {
@@ -74,6 +81,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
   const [status,  setStatus]  = useState<ITAdminHandoverStatus | null>(null)
   const [form,    setForm]    = useState<'start' | 'add' | 'seat' | null>(null)
   const [takeover, setTakeover] = useState(false)
+  const [revokeName, setRevokeName] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingStep | null>(null)
   const [busy,    setBusy]    = useState(false)
 
@@ -133,6 +141,15 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
         onCancel={() => setPending(null)}
         onConfirm={() => { if (pending) void runStep(pending) }}
       />
+      <RevokeItAdminModal
+        open={revokeName !== null}
+        itAdminName={revokeName ?? 'the IT Administrator'}
+        onClose={() => setRevokeName(null)}
+        onDone={() => {
+          appToast.success('IT Administrator deactivated. You now stand in as IT Administrator.')
+          load()
+        }}
+      />
       {takeover && (
         <RemarksModal
           open
@@ -174,7 +191,8 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
                 </p>
                 <p className="text-[#818181]">
                   Can&apos;t reach them? Take over the role: they are emailed and have {waitDays} days to cancel; then you
-                  get the IT Administrator pages and can add the new one.
+                  get the IT Administrator pages and can add the new one. Dismissed, or their account stolen? Deactivate
+                  their access now instead.
                 </p>
               </>
             ) : (
@@ -185,10 +203,16 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
             )}
           </div>
           {seat ? (
-            <button type="button" disabled={busy} onClick={() => setTakeover(true)}
-              className={`${BTN} border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10`}>
-              <ShieldAlert size={15} /> Take Over IT Administrator
-            </button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              <button type="button" disabled={busy} onClick={() => setTakeover(true)}
+                className={`${BTN} border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10`}>
+                <ShieldAlert size={15} /> Take Over IT Administrator
+              </button>
+              <button type="button" disabled={busy} onClick={() => setRevokeName(personName(seat))}
+                className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
+                <Ban size={15} /> Deactivate
+              </button>
+            </div>
           ) : (
             <button type="button" disabled={busy} onClick={() => setForm('seat')}
               className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
@@ -235,6 +259,9 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
   const stName        = st ? personName(st) : null
   // A General Manager takeover still inside its waiting period.
   const waiting       = !!h.emergency && !standinActive
+  // The General Manager revoked the IT Administrator at once (restorable).
+  const revoked       = isStandinView && !!h.revoked
+  const outName       = h.outgoing ? personName(h.outgoing) : 'the IT Administrator'
 
   const cancel = () => setPending(isStandinView
     ? {
@@ -272,7 +299,9 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
                   : `The General Manager asked to take over your role on ${formatPh(h.render_due_at)}`
                 : isStandinView
                 ? standinActive
-                  ? 'You are standing in as IT Administrator'
+                  ? revoked
+                    ? `You deactivated ${outName} and are standing in as IT Administrator`
+                    : 'You are standing in as IT Administrator'
                   : `The IT Administrator is leaving: target ${formatPh(h.render_due_at)}`
                 : h.overdue
                   ? `Render time overdue since ${formatPh(h.render_due_at)}`
@@ -288,6 +317,13 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
                 {isStandinView
                   ? 'They were emailed and notified. If they do not cancel, you get the IT Administrator pages then and can add the new IT Administrator.'
                   : "If you are still here, choose I'm Still Here. Otherwise the General Manager takes over then and your account is closed."}
+              </p>
+            )}
+            {revoked && (
+              <p className="text-[#818181]">
+                Their account is deactivated, not archived. If this was a mistake, Activate brings it back (any new IT
+                Administrator not yet confirmed is removed). Once a new IT Administrator sets their password, the
+                suspended account is closed for good.
               </p>
             )}
             {!waiting && isStandinView && !standinActive && (
@@ -368,6 +404,26 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
             <button type="button" disabled={busy} onClick={() => setForm('add')}
               className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
               <UserPlus size={15} /> {isStandinView ? 'Add the New IT Administrator' : 'Add Your Replacement'}
+            </button>
+          )}
+          {isStandinView && !standinActive && (
+            <button type="button" disabled={busy} onClick={() => setRevokeName(outName)}
+              className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
+              <Ban size={15} /> Deactivate
+            </button>
+          )}
+          {revoked && (
+            <button type="button" disabled={busy}
+              onClick={() => setPending({
+                title:        `Activate ${outName}?`,
+                description:  (s ? `${sName}'s account is archived first. ` : '') +
+                  `${outName} becomes the IT Administrator again and you lose the IT Administrator pages. They sign in with their password as before.`,
+                confirmLabel: 'Activate',
+                run:          () => itAdminService.restoreRevoked(),
+                success:      `${outName} is the IT Administrator again.`,
+              })}
+              className={`${BTN} border-[#818181] text-[#818181] [@media(hover:hover)]:hover:text-white`}>
+              <RotateCcw size={15} /> Activate {outName}
             </button>
           )}
           {(!isStandinView || waiting) && (

@@ -221,6 +221,10 @@ export const itAdminService = {
   cancelHandover: () => post<unknown>(`${B}/it-admins/handover/cancel`, {}),
   /** General Manager: ask to take over an IT Administrator who can't be reached (3-day wait they can cancel). */
   startTakeover: (reason: string) => post<unknown>(`${B}/it-admins/handover/takeover`, { reason }),
+  /** General Manager: revoke the IT Administrator at once, confirmed with their own password (2026-12-01). */
+  revokeNow: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/revoke`, { reason, password }),
+  /** General Manager: undo a revocation while no new IT Administrator has confirmed. */
+  restoreRevoked: () => post<unknown>(`${B}/it-admins/handover/restore`, {}),
   /** General Manager: no IT Administrator on record at all, add one. */
   addToEmptySeat: (p: ITAdminSuccessorPayload) => post<AdminUser>(`${B}/it-admins/handover/empty-seat`, p),
 }
@@ -262,6 +266,10 @@ export interface ITAdminHandoverStatus {
     standin_active?: boolean
     /** Started by the General Manager because the IT Administrator could not be reached (2026-11-27). */
     emergency?: boolean
+    /** General Manager only: the IT Administrator being replaced. */
+    outgoing?: { user_id: string; email: string; first_name: string | null; last_name: string | null; status: string } | null
+    /** The General Manager revoked them at once (suspended; can be restored until a replacement confirms). */
+    revoked?: boolean
   } | null
 }
 
