@@ -89,10 +89,13 @@ const CANCELLABLE: ResetRequestStatus[] = ['pending', 'expired']
 
 // Rows per page: 10 on a phone, 20 on anything wider (the user's call, 2026-10-25).
 
-type StatusView = 'all' | ResetRequestStatus
+// 'rejected' isn't a stored status (a rejection is 'cancelled' + close_reason),
+// so it is added by hand; the API splits the two the same way (2026-12-02).
+type StatusView = 'all' | ResetRequestStatus | 'rejected'
 const STATUS_VIEWS: { id: StatusView; label: string }[] = [
   { id: 'all', label: 'All Statuses' },
   ...(Object.keys(STATUS_CFG) as ResetRequestStatus[]).map((s) => ({ id: s, label: STATUS_CFG[s].label })),
+  { id: 'rejected', label: REJECTED_CFG.label },
 ]
 
 // Every role that can ask for a reset, listed even before any of them has. 'driver'
