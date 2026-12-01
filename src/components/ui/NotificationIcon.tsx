@@ -193,7 +193,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     late_confirmation:           "Late confirmation to check",
     late_confirmation_unhandled: "Late confirmation still waiting",
     stop_order_changed:         "Driver changed the drop-off order",
-    driver_call_reminder:  "Call time in 1 hour",
+    driver_call_reminder:  "Call time reminder",
     late_start_driver:     "Your delivery has not started",
     late_start_staff:      "Delivery not started",
     driver_unfit_staff:    "Driver not fit to drive",
