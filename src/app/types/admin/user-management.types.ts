@@ -68,17 +68,11 @@ export interface DriverUser extends BaseUser {
     license_expiry: string
     status: DriverAvailability
     license_image_url: string | null
-    profile_image_url: string | null
     /** True for a vendor driver (never company crew; signs in like a company driver). */
     is_external?:      boolean
     /** The vendor a vendor driver comes from; null for company drivers. */
     vendor_name?:      string | null
     vendor_contact?:   string | null
-    /** Set when a vendor driver's app access was revoked (automatically once
-     *  their booking completed, or by hand); cleared on restore. */
-    access_revoked_at?:         string | null
-    access_revoked_reason?:     string | null
-    access_revoked_booking_id?: string | null
   } | null
 }
 
