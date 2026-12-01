@@ -17,6 +17,7 @@ import { RecordLockBadge } from '@/components/ui/RecordLockBanner'
 import {
   passwordResetService,
   type PasswordResetRequest,
+  type ResetCloseReason,
   type ResetRequestStatus,
 } from '@/lib/services/admin/password-reset.service'
 import { useServerTable } from '@/lib/hooks/useServerTable'
@@ -47,8 +48,34 @@ const STATUS_CFG: Record<ResetRequestStatus, { label: string; cls: string }> = {
   pending:   { label: 'Awaiting Link', cls: 'bg-[#ffea00]/20 text-[#ffea00] border-[#ffea00]'     },
   sent:      { label: 'Link Sent',     cls: 'bg-[#4df9ed]/10 text-[#4df9ed] border-[#4df9ed]'     },
   completed: { label: 'Reset Done',    cls: 'bg-[#3af626]/10 text-[#3af626] border-[#3af626]'     },
-  cancelled: { label: 'Rejected',      cls: 'bg-[#f62626]/[0.13] text-[#f62626] border-[#f62626]' },
+  // 'cancelled' covers every close; statusCfg() turns the IT Administrator's own
+  // Reject red and leaves the system's closes grey (2026-12-01).
+  cancelled: { label: 'Closed',        cls: 'bg-[#818181]/10 text-[#a3a3a3] border-[#818181]'     },
   expired:   { label: 'Link Expired',  cls: 'bg-[#ff7a30]/10 text-[#ff7a30] border-[#ff7a30]'     },
+}
+
+const REJECTED_CFG = { label: 'Rejected', cls: 'bg-[#f62626]/[0.13] text-[#f62626] border-[#f62626]' }
+
+/**
+ * The line under the pill of a closed request. The IT Administrator's Reject
+ * (on a waiting request, or on one whose link expired) shows red "Rejected";
+ * every other close is the system tidying up a request nobody needed any more,
+ * so it reads grey "Closed" with the reason. Rows closed before the reason was
+ * recorded get no line.
+ */
+const CLOSE_REASON_TEXT: Record<ResetCloseReason, string | null> = {
+  rejected:         null,
+  dismissed:        'after the link expired',
+  replaced:         'replaced by a newer request',
+  signed_in:        'they signed in',
+  password_changed: 'password changed',
+  stale:            'link expired, nobody acted for 7 days',
+  send_failed:      'email could not be sent',
+}
+
+function statusCfg(r: PasswordResetRequest) {
+  const byAdmin = r.close_reason === 'rejected' || r.close_reason === 'dismissed'
+  return r.status === 'cancelled' && byAdmin ? REJECTED_CFG : STATUS_CFG[r.status]
 }
 
 // Rows an admin can still issue a link for. 'expired' counts: the previous link
@@ -278,7 +305,10 @@ export default function PasswordResetQueue({
                 </tr>
               ) : pageRows.length === 0 ? null : (
                 pageRows.map((r) => {
-                  const cfg     = STATUS_CFG[r.status]
+                  const cfg     = statusCfg(r)
+                  const closedWhy = r.status === 'cancelled' && r.close_reason
+                    ? CLOSE_REASON_TEXT[r.close_reason]
+                    : null
                   const isFocus = focusRequestId === r.request_id
                   const lockedBy = heldLocks.get(r.request_id)
                   const busy    = busyId === r.request_id || !!lockedBy
@@ -309,6 +339,9 @@ export default function PasswordResetQueue({
                               get their link straight away (2026-11-23): a record, no action. */}
                           {r.sent_by && r.sent_by === r.user_id && (
                             <span className="text-[10px] text-[#818181]">sent automatically</span>
+                          )}
+                          {closedWhy && (
+                            <span className="text-[10px] text-[#818181]">{closedWhy}</span>
                           )}
                           {r.status === 'sent' && left !== null && (
                             <span className="text-[10px] text-[#818181]">expires in {left}m</span>

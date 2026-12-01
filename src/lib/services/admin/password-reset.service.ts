@@ -10,6 +10,15 @@ interface ApiResponse<T> {
 export type ResetRequestStatus =
   | 'pending' | 'sent' | 'completed' | 'cancelled' | 'expired'
 
+/**
+ * Why a 'cancelled' request was closed (2026-12-01). Only 'rejected' and
+ * 'dismissed' are the IT Administrator's doing; the rest are the system tidying
+ * up. Null on rows closed before the reason was recorded.
+ */
+export type ResetCloseReason =
+  | 'rejected' | 'dismissed' | 'replaced' | 'signed_in'
+  | 'password_changed' | 'stale' | 'send_failed'
+
 export interface PasswordResetRequest {
   request_id:       string
   user_id:          string
@@ -21,6 +30,7 @@ export interface PasswordResetRequest {
   sent_by:          string | null
   sent_at:          string | null
   completed_at:     string | null
+  close_reason?:    ResetCloseReason | null
   created_at:       string
   first_name:       string | null
   last_name:        string | null
