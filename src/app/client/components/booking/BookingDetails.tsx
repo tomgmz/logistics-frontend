@@ -62,6 +62,7 @@ import { nowDate } from '@/app/utils/serverTime'
 import { OFFICE_HOURS_LABEL, isWithinOfficeHours } from '@/lib/office-hours'
 import { phDay, phDayPlusMonth, phEarliestBookableDay } from '@/lib/ph-date'
 import CalendarPanel, { formatDisplayDate } from '@/components/ui/CalendarPanel'
+import TimeColumnsPanel, { formatDisplayTime } from '@/components/ui/TimeColumnsPanel'
 import { FileViewButton } from '@/components/ui/FileViewer'
 import { fetchStoredFile } from '@/lib/files/fileAccess'
 import { cachedFetch } from '@/lib/query/useApiQuery'
@@ -158,29 +159,9 @@ function FormIcon({ name, size, className = '' }: { name: string; size: number; 
   )
 }
 
-/**
- * Call time is picked as 12-hour hour + minute + AM/PM, the minute in 5-minute
- * steps. The stored value stays 24-hour "HH:MM".
- */
-const HOURS   = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'))
-const PERIODS = ['AM', 'PM'] as const
-type Period = typeof PERIODS[number]
+// Date helpers (calendar, parsing, display) live in components/ui/CalendarPanel;
+// the time picker's columns in components/ui/TimeColumnsPanel (shared, 2026-12-01).
 
-function to24(h12: number, period: Period) {
-  return String((h12 % 12) + (period === 'PM' ? 12 : 0)).padStart(2, '0')
-}
-
-// Date helpers (calendar, parsing, display) live in components/ui/CalendarPanel.
-
-function formatDisplayTime(s: string) {
-  if (!s) return ''
-  const [hStr, mStr] = s.split(':')
-  const h = parseInt(hStr, 10)
-  const ampm = h >= 12 ? 'PM' : 'AM'
-  const h12  = h % 12 === 0 ? 12 : h % 12
-  return `${h12}:${mStr} ${ampm}`
-}
 
 function fieldSx(bg: string, borderColor: string, hasError = false): SxProps<Theme> {
   const activeBorder = hasError ? ERROR_COLOR : `${CYAN}66`
@@ -355,14 +336,7 @@ function TimePickerPopup({
   errorMsg?: string
 }) {
   const [open, setOpen] = useState(false)
-  const ref       = useRef<HTMLDivElement>(null)
-  const hourRef   = useRef<HTMLDivElement>(null)
-  const minuteRef = useRef<HTMLDivElement>(null)
-
-  const [selHour, selMinute] = value ? value.split(':') : ['', '']
-  const sel24     = selHour ? Number(selHour) : null
-  const selH12    = sel24 === null ? null : (sel24 % 12 === 0 ? 12 : sel24 % 12)
-  const selPeriod: Period | null = sel24 === null ? null : (sel24 < 12 ? 'AM' : 'PM')
+  const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) return
@@ -372,38 +346,6 @@ function TimePickerPopup({
     document.addEventListener('mousedown', handler)
     return () => document.removeEventListener('mousedown', handler)
   }, [open])
-
-  // Bring the current pick into view in both columns when the popup opens.
-  useEffect(() => {
-    if (!open || !value) return
-    const scrollTo = (list: HTMLDivElement | null, idx: number) => {
-      if (idx === -1 || !list) return
-      const btn = list.children[idx] as HTMLElement | undefined
-      btn?.scrollIntoView({ block: 'center' })
-    }
-    scrollTo(hourRef.current,   selH12 === null ? -1 : HOURS.indexOf(selH12))
-    scrollTo(minuteRef.current, MINUTES.indexOf(selMinute))
-  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Hour and minute keep the popup open; AM/PM is the last column, so picking
-  // it completes the time and closes it. Until AM/PM is chosen the hour leans
-  // to office hours (7–11 → AM, 12 and 1–6 → PM).
-  const minuteOr00 = MINUTES.includes(selMinute) ? selMinute : '00'
-  const pickHour   = (h: number) => {
-    const period = selPeriod ?? (h >= 7 && h <= 11 ? 'AM' : 'PM')
-    onChange(`${to24(h, period)}:${minuteOr00}`)
-  }
-  const pickMinute = (m: string) => onChange(`${selHour || '08'}:${m}`)
-  const pickPeriod = (p: Period) => {
-    onChange(`${to24(selH12 ?? 8, p)}:${minuteOr00}`)
-    setOpen(false)
-  }
-
-  const columnBtn = (selected: boolean) => ({
-    background: selected ? `${CYAN}1A` : 'transparent',
-    color:      selected ? CYAN : '#fff',
-    fontWeight: selected ? 700 : 400,
-  })
 
   const idleBorder   = hasError ? ERROR_BORDER : BORDER_PANEL
   const activeBorder = hasError ? ERROR_COLOR   : `${CYAN}66`
@@ -444,71 +386,7 @@ function TimePickerPopup({
               border: `1px solid ${BORDER_PANEL}`,
             }}
           >
-            <div className="grid grid-cols-3 border-b border-white/[0.07]">
-              <span className="px-3 py-2 ff-sc text-[10px] text-white/40 uppercase tracking-widest">Hour</span>
-              <span className="px-3 py-2 ff-sc text-[10px] text-white/40 uppercase tracking-widest border-l border-white/[0.07]">
-                Minute
-              </span>
-              <span className="px-3 py-2 ff-sc text-[10px] text-white/40 uppercase tracking-widest border-l border-white/[0.07]">
-                AM/PM
-              </span>
-            </div>
-            <div className="grid grid-cols-3">
-              <div ref={hourRef} className="overflow-y-auto flex flex-col" style={{ maxHeight: 220 }}>
-                {HOURS.map(h => {
-                  const selected = h === selH12
-                  return (
-                    <button
-                      key={h}
-                      type="button"
-                      onClick={() => pickHour(h)}
-                      className="flex items-center justify-between px-3 py-2 text-sm ff-sc
-                                 transition-colors cursor-pointer text-left"
-                      style={columnBtn(selected)}
-                    >
-                      <span>{h}</span>
-                      {selected && <Check size={11} style={{ color: CYAN }} />}
-                    </button>
-                  )
-                })}
-              </div>
-              <div ref={minuteRef} className="overflow-y-auto flex flex-col border-l border-white/[0.07]" style={{ maxHeight: 220 }}>
-                {MINUTES.map(m => {
-                  const selected = m === selMinute
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => pickMinute(m)}
-                      className="flex items-center justify-between px-3 py-2 text-sm ff-sc
-                                 transition-colors cursor-pointer text-left"
-                      style={columnBtn(selected)}
-                    >
-                      <span>:{m}</span>
-                      {selected && <Check size={11} style={{ color: CYAN }} />}
-                    </button>
-                  )
-                })}
-              </div>
-              <div className="flex flex-col border-l border-white/[0.07]">
-                {PERIODS.map(p => {
-                  const selected = p === selPeriod
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => pickPeriod(p)}
-                      className="flex items-center justify-between px-3 py-2 text-sm ff-sc
-                                 transition-colors cursor-pointer text-left"
-                      style={columnBtn(selected)}
-                    >
-                      <span>{p}</span>
-                      {selected && <Check size={11} style={{ color: CYAN }} />}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
+            <TimeColumnsPanel value={value} onChange={onChange} onDone={() => setOpen(false)} />
           </motion.div>
         )}
       </AnimatePresence>

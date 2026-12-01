@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
+import Image from 'next/image'
+import { CalendarDays } from 'lucide-react'
 import { nowDate } from '@/app/utils/serverTime'
 import { phDay } from '@/lib/ph-date'
 import CalendarPanel, { formatDisplayDate } from './CalendarPanel'
@@ -39,6 +41,8 @@ export interface DatePickerProps {
   clearable?: boolean
   /** Classes of the closed box, so it matches the form's other fields. */
   className?: string
+  /** A small calendar icon at the right instead of the form's icon at the left (Figma pause card). */
+  iconRight?: boolean
   id?: string
   title?: string
   'aria-label'?: string
@@ -46,7 +50,7 @@ export interface DatePickerProps {
 
 export default function DatePicker({
   value, onChange, min, max, disabled, readOnly, invalid,
-  placeholder = 'Select date', clearable, className, id, title,
+  placeholder = 'Select date', clearable, className, iconRight = false, id, title,
   'aria-label': ariaLabel,
 }: DatePickerProps) {
   const [openState, setOpen] = useState(false)
@@ -128,11 +132,13 @@ export default function DatePicker({
         onClick={() => (open ? close() : openPicker())}
         className={`${box} flex items-center gap-2 text-left ${readOnly ? 'cursor-default' : 'cursor-pointer'} disabled:cursor-not-allowed disabled:opacity-50 ${invalid ? 'border-red-500/60!' : ''} ${open ? 'border-[#4DF9ED66]!' : ''}`}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/icons/booking-form/date.svg" alt="" width={16} height={16} className="shrink-0" draggable={false} />
-        <span className={`flex-1 min-w-0 truncate ${value ? 'text-white' : 'text-white/30'}`}>
+        {!iconRight && (
+          <Image src="/icons/booking-form/date.svg" alt="" width={16} height={16} unoptimized className="shrink-0" draggable={false} />
+        )}
+        <span className={`flex-1 min-w-0 truncate ${value ? 'text-white' : iconRight ? 'text-[#818181]' : 'text-white/30'}`}>
           {value ? formatDisplayDate(value) : placeholder}
         </span>
+        {iconRight && <CalendarDays aria-hidden size={12} strokeWidth={2} className="shrink-0 text-[#c4c4c4]" />}
       </button>
 
       {typeof document !== 'undefined' && createPortal(

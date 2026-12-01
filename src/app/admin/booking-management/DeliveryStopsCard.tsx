@@ -125,8 +125,9 @@ function MissingProof({ kind = 'dropoff', title, state, onUpload, canUpload }: {
         </p>
         {onUpload && (
           <button type="button" onClick={onUpload} {...writeAccess(canUpload)}
-            className="self-start min-h-[40px] rounded-[8px] border px-3 text-sm font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ borderColor: PALETTE.cyan, color: PALETTE.cyan }}>
+            // User 2026-12-01: white, the card's full width, the Pause delivery button's 44px height.
+            className="w-full h-[44px] rounded-[10px] border px-3 text-[14px] font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ borderColor: '#FFFFFF', color: '#FFFFFF' }}>
             Upload {w.doc}
           </button>
         )}

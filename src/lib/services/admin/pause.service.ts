@@ -85,7 +85,17 @@ export const pauseService = {
     return data.data
   },
 
-  /** End the pause from the office. */
+  /**
+   * Why End Pause is refused right now: the vehicle is out of service or has an
+   * open breakdown / accident report that says the trip can't continue. Null
+   * when nothing stops it.
+   */
+  vehicleCheck: async (bookingId: string): Promise<string | null> => {
+    const { data } = await proxyApi.get<ApiResponse<{ problem: string | null }>>(`${B}/${bookingId}/pause/vehicle-check`)
+    return data.data?.problem ?? null
+  },
+
+  /** End the pause from the office. Refused (409) while the vehicle has a problem. */
   resume: async (bookingId: string, note?: string | null) => {
     await initCsrf()
     const { data } = await proxyApi.patch<ApiResponse<unknown>>(`${B}/${bookingId}/resume`, { note: note || null })

@@ -22,13 +22,15 @@ import {
   FileText,
   Eye,
   ChevronDown,
+  LockOpen,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'framer-motion'
+import Image from 'next/image'
 
 import { PALETTE } from '@/lib/palette'
-import { formatDateTime } from '@/components/transactions/transaction-format'
 import { ToggleBox } from '@/components/ui/accordion'
 import { FileViewButton } from '@/components/ui/FileViewer'
+import { writeAccess } from '@/components/layout/ModuleAccess'
 import { Tip, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 /** Panel surfaces and greys from the design. Not badge colours, so not in the palette. */
@@ -80,11 +82,13 @@ export function SectionHeading({
 }
 
 /** One of the three icons the design draws that Lucide has no match for. */
-export function AssetIcon({ name, size = 18 }: { name: 'steering-wheel' | 'cargo-summary' | 'delivery-stops'; size?: number }) {
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/icons/booking-detail/${name}.svg`} alt="" width={size} height={size} className="shrink-0" />
-  )
+/** driver / vehicle / lock: the Figma assignment card's own icons (node 3489-4839). */
+export function AssetIcon({ name, size = 18 }: {
+  name: 'steering-wheel' | 'cargo-summary' | 'delivery-stops' | 'driver' | 'vehicle' | 'lock'
+  size?: number
+}) {
+  // unoptimized: a local SVG is served as it is (the optimizer doesn't take SVGs).
+  return <Image src={`/icons/booking-detail/${name}.svg`} alt="" width={size} height={size} unoptimized className="shrink-0" />
 }
 
 // ── Booking info card ────────────────────────────────────────────────────────
@@ -294,7 +298,7 @@ export function DashedDivider() {
 }
 
 /** "(i)" next to a card title: the explanation shows on hover, focus or tap. */
-export function InfoTip({ text }: { text: string }) {
+export function InfoTip({ text, color }: { text: string; color?: string }) {
   const [open, setOpen] = useState(false)
   // Hover/focus open it through onOpenChange; a tap toggles it (touch never
   // fires a Radix tooltip on its own).
@@ -306,6 +310,7 @@ export function InfoTip({ text }: { text: string }) {
           aria-label="About this"
           onClick={(e) => { e.preventDefault(); setOpen((v) => !v) }}
           className="flex shrink-0 p-0.5 rounded-full text-[#818181] [@media(hover:hover)]:hover:text-white"
+          style={color ? { color } : undefined}
         >
           <Info size={18} strokeWidth={1.75} />
         </button>
@@ -499,7 +504,11 @@ export function NextCardJumper({ scrollRef }: { scrollRef: RefObject<HTMLElement
 
 // ── Driver and Vehicle Assignment card (Figma 2026-11-14) ────────────────────
 
-/** Who and what is on the booking, as the assignment card lists it. */
+/**
+ * Who and what is on the booking NOW, as the assignment card lists it. Every
+ * change of driver or vehicle, and the driver's BLOWBAGETS Self answer, is in
+ * History → Transaction / Transit Activities (user 2026-12-01).
+ */
 export interface CrewSummary {
   vendor:        boolean
   driver:        string | null
@@ -509,40 +518,6 @@ export interface CrewSummary {
   helper?:       string | null
   vehicle:       string | null
   vendorName?:   string | null
-  /**
-   * BLOWBAGETS Self (2026-11-28): the driver's own "fit to drive", answered in
-   * the app at Start Navigation. The vehicle inspection covers the other nine.
-   */
-  selfCheck?:    SelfCheck | null
-}
-
-export interface SelfCheck {
-  at:        string | null
-  name:      string | null
-  unfitAt:   string | null
-  unfitName: string | null
-  /** The delivery has started (a start from an older app asks nothing). */
-  started:   boolean
-}
-
-/** "Self (driver): Fit to drive, Juan Cruz, Nov 29 7:58 AM" — or not fit / waiting. */
-function SelfCheckLine({ check }: { check: SelfCheck }) {
-  const when = (iso: string) => formatDateTime(iso)
-  // A "not fit" that came after the last "fit" stands (and the other way round).
-  const unfitLast = !!check.unfitAt && (!check.at || Date.parse(check.unfitAt) > Date.parse(check.at))
-  const [tone, text] = unfitLast
-    ? [PALETTE.red, `Not fit to drive: ${check.unfitName ?? 'the driver'}, ${when(check.unfitAt!)}. The delivery did not start; replace the driver or call them.`]
-    : check.at
-      ? [PALETTE.green, `Fit to drive: ${check.name ?? 'the driver'}, ${when(check.at)}`]
-      : check.started
-        ? ['#818181', 'Not confirmed (the driver’s app is an older version)']
-        : ['#818181', 'The driver confirms this when starting navigation']
-  return (
-    <div className="flex items-start gap-2 text-sm leading-snug">
-      <span className="shrink-0 font-bold text-white">Self (BLOWBAGETS):</span>
-      <span className="min-w-0 break-words font-semibold" style={{ color: tone }}>{text}</span>
-    </div>
-  )
 }
 
 /**
@@ -550,56 +525,124 @@ function SelfCheckLine({ check }: { check: SelfCheck }) {
  * "vendor supplied" (orange) under it, the driver and the vehicle, then
  * whatever the stage puts under them (Edit, Change, Replace, nothing).
  */
-export function CrewCard({ crew, showDetail = false, children, extra }: {
+export function CrewCard({ crew, showDetail = false, children, extra, headerAction }: {
   crew: CrewSummary
   showDetail?: boolean
   children?: ReactNode
   /** Notices under the vehicle (number coding…). */
   extra?: ReactNode
+  /** Top right of the card, e.g. the Lock / Unlock button (Figma 2026-12-01). */
+  headerAction?: ReactNode
 }) {
-  const row = 'flex items-start gap-2 text-base font-bold text-[#818181] leading-snug'
-  const icon = { size: 22, strokeWidth: 2, className: 'text-white shrink-0' }
+  // Figma "Driver and Vehicle Assignment [ASSIGNED]" (node 3489-4839, 2026-12-01):
+  // 14px title and rows, 18px icons, 5px icon gap, 14px side padding.
+  const row = 'flex items-start gap-[5px] text-[14px] font-bold text-[#818181] leading-[18px]'
+  const personIcon = <AssetIcon name="driver" />
   return (
-    <div className={`${CARD_CLASS} px-3.5 sm:px-4 pt-3 pb-4 flex flex-col gap-3`}>
-      <div className="flex items-start gap-2 min-w-0">
-        <AssetIcon name="steering-wheel" />
-        <div className="min-w-0">
-          <h3 className="text-base font-bold text-white leading-tight">Driver and Vehicle Assignment</h3>
-          <p className="text-xs font-bold uppercase leading-tight mt-0.5"
-            style={{ color: crew.vendor ? PALETTE.orange : PALETTE.green }}>
-            {crew.vendor ? 'Vendor supplied' : 'Company fleet'}
-          </p>
+    <div className={`${CARD_CLASS} px-[14px] pt-2 pb-3 flex flex-col gap-[14px]`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-[5px] min-w-0">
+          <AssetIcon name="steering-wheel" />
+          <div className="min-w-0">
+            <h3 className="text-[14px] font-bold text-white leading-[18px]">Driver and Vehicle Assignment</h3>
+            <p className="text-[10px] font-bold leading-tight lowercase"
+              style={{ color: crew.vendor ? PALETTE.orange : PALETTE.green }}>
+              {crew.vendor ? 'Vendor supplied' : 'Company fleet'}
+            </p>
+          </div>
         </div>
+        {headerAction}
       </div>
       <div className={row}>
-        <User {...icon} />
+        {personIcon}
         <span className="min-w-0 break-words">
           {crew.driver ?? '—'}{showDetail && crew.driverDetail ? `, ${crew.driverDetail}` : ''}
         </span>
       </div>
       {crew.secondDriver && (
         <div className={row}>
-          <User {...icon} />
+          {personIcon}
           <span className="min-w-0 break-words">{crew.secondDriver} <span className="text-xs">· second driver</span></span>
         </div>
       )}
       {crew.helper && (
         <div className={row}>
-          <User {...icon} />
+          {personIcon}
           <span className="min-w-0 break-words">{crew.helper} <span className="text-xs">· helper</span></span>
         </div>
       )}
       <div className={row}>
-        <Truck {...icon} />
+        <AssetIcon name="vehicle" />
         <span className="min-w-0 break-words">{crew.vehicle ?? '—'}</span>
       </div>
       {crew.vendor && crew.vendorName && (
         <p className="text-xs font-bold text-[#818181]">Vendor: {crew.vendorName}</p>
       )}
-      {crew.selfCheck && <SelfCheckLine check={crew.selfCheck} />}
       {extra}
       {children}
     </div>
+  )
+}
+
+/**
+ * The small Lock / Unlock button at the top right of a card (Figma
+ * booking_panel_updated2, 2026-12-01). The icon shows the card's state now
+ * (closed lock = locked); the word is what a press does.
+ */
+export function LockToggle({ unlocked, onToggle, disabled = false, allowed = true }: {
+  unlocked: boolean
+  onToggle: () => void
+  disabled?: boolean
+  /** The module tier allows it; Read Only sees it disabled. */
+  allowed?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={disabled}
+      aria-pressed={unlocked}
+      {...writeAccess(allowed)}
+      // Figma: 20px tall. The invisible ::before widens the tap area to ~40px on phones.
+      className="relative shrink-0 h-5 min-w-16 px-[7px] rounded-[4px] border-[0.5px] text-[12px] leading-none font-bold flex items-center justify-center gap-0.5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed before:absolute before:-inset-2.5 before:content-['']"
+      style={SMALL_TEAL_STYLE}
+    >
+      {unlocked
+        ? <LockOpen size={10} strokeWidth={1.5} aria-hidden className="shrink-0" />
+        : <AssetIcon name="lock" size={10} />}
+      {unlocked ? 'Lock' : 'Unlock'}
+    </button>
+  )
+}
+
+/** Figma's small cyan controls (Unlock, the unlocked bottom bar): 11% cyan fill. */
+export const SMALL_TEAL_STYLE = { background: 'rgba(77,249,237,0.11)', borderColor: PALETTE.cyan, color: PALETTE.cyan } as const
+
+/**
+ * The card's full-width 24px bottom bar (Figma "Change vehicle and Driver"):
+ * grey while the card is locked, cyan once unlocked.
+ */
+export function CardBarButton({ active, children, onClick, disabled = false, allowed = true }: {
+  active:    boolean
+  children:  ReactNode
+  onClick:   () => void
+  disabled?: boolean
+  allowed?:  boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!active || disabled}
+      aria-haspopup="dialog"
+      {...writeAccess(allowed)}
+      className="relative w-full h-6 px-[7px] rounded-[4px] border-[0.5px] text-[12px] leading-none font-bold flex items-center justify-center transition-colors disabled:cursor-not-allowed before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']"
+      style={active
+        ? { ...SMALL_TEAL_STYLE, opacity: disabled ? 0.5 : 1 }
+        : { background: '#2a2a2a', borderColor: '#818181', color: '#818181' }}
+    >
+      {children}
+    </button>
   )
 }
 

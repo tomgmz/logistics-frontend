@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronDown, Lock, LockOpen } from 'lucide-react'
+import { Activity, ChevronDown, MapPin } from 'lucide-react'
 import { ToggleBox } from '@/components/ui/accordion'
 
 import proxyApi, { initCsrf } from '@/lib/api/auth.api'
@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import { PALETTE } from '@/lib/palette'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
-import { AssetIcon, CARD_CLASS, InfoTip, MUTED, TEAL_BUTTON_CLASS, TEAL_BUTTON_STYLE } from '@/app/admin/booking-management/BookingDetailParts'
+import { AssetIcon, CARD_CLASS, InfoTip, LockToggle, MUTED } from '@/app/admin/booking-management/BookingDetailParts'
 import { formatDateTime } from './transaction-format'
 import { usePanelSection } from '@/components/ui/PanelReady'
 import Dropdown from '@/components/ui/Dropdown'
@@ -183,126 +183,142 @@ export default function OfficeProgressPanel({ bookingId, status, fleetReturned, 
     : status === 'in_transit' ? 'On the road'
     : status === 'failed' ? 'Failed, vehicle not back yet'
     : 'Delivered, vehicle not back yet'
-  // Locked: everything greyed (Figma "pick up locked"); unlocked: orange labels.
+  // Figma "complete for the driver", four states (user 2026-12-01; 1x sizes):
+  //  1 locked, no earlier updates: grey card, greyed question, labels and boxes; nothing under the boxes.
+  //  2 unlocked, none: orange card and labels, Save transit update, rule, "The delivery failed?" (red outline).
+  //  3 unlocked, with earlier updates: as 2 plus "Earlier updates (n)"; the failed box has a grey outline.
+  //  4 locked, with earlier updates: as 1 plus a grey "Earlier updates (n)".
+  // The box icons differ between the frames too: pin + activity line without
+  // earlier updates (1, 2), arrows with them (3, 4). Kept as drawn.
+  const hasEarlier = office.length > 0
   const labelColor = unlocked ? PALETTE.orange : MUTED
-  const selectClass = 'w-full min-h-[46px] rounded-[10px] border border-[#424242] bg-[#141414] px-3 text-sm font-bold text-white ' +
-    'disabled:opacity-60 disabled:cursor-not-allowed [color-scheme:dark]'
+  const iconColor  = unlocked ? PALETTE.orange : MUTED
+  const boxClass = 'w-full h-[35px] rounded-[6px] border border-[#424242] bg-[#141414] pl-2.5 pr-7 text-[12px] font-bold text-white ' +
+    'disabled:cursor-not-allowed [color-scheme:dark]'
+  const boxIcon = (kind: 'location' | 'activity') => {
+    const Icon = hasEarlier ? ChevronDown : kind === 'location' ? MapPin : Activity
+    return <Icon aria-hidden size={12} strokeWidth={2} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" style={{ color: iconColor }} />
+  }
+  const bigButton = 'w-full h-[45px] rounded-[10px] border text-[16px] font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
 
   function save() {
     if (!picked || !activity) {
-      appToast.error('Pick the location and the activity first.')
+      appToast.error('Pick the location and the activity first.', { action: 'office-step', entityId: bookingId })
       return
     }
     setStep(picked)
   }
 
-  // Figma "complete for the driver" (2026-11-14): Location + Activity, Save
-  // transit update, earlier updates, "The delivery failed?", Unlock / Lock.
   return (
-    <div className={`${CARD_CLASS} px-3.5 sm:px-4 pt-3 pb-4 flex flex-col gap-3`}>
+    <div className={`${CARD_CLASS} px-[15px] pt-2 pb-4 flex flex-col`}
+      style={unlocked ? { borderColor: PALETTE.orange } : undefined}>
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2 min-w-0">
+        <div className="flex items-start gap-[5px] min-w-0">
           <AssetIcon name="steering-wheel" />
           <div className="min-w-0">
-            <h3 className="text-base font-bold text-white leading-tight">Complete for the driver</h3>
-            <p className="text-xs font-bold leading-tight mt-0.5">
+            <h3 className="text-[14px] font-bold text-white leading-[18px]">Complete for the driver</h3>
+            <p className="text-[10px] font-bold leading-tight">
               <span style={{ color: PALETTE.orange }}>Transit status:</span>{' '}
               <span className="text-white">{transitStatus}</span>
             </p>
           </div>
         </div>
-        <InfoTip text="Use only when the driver can't (phone stolen, lost or dead). No photo or location is recorded; your reason is kept on the stop and in the audit log. A pickup or drop-off done here shows Proof missing until a Proof of Pickup or Proof of Delivery is uploaded for it." />
+        <div className="flex items-center gap-2 shrink-0">
+          <LockToggle unlocked={unlocked} allowed={allowed}
+            onToggle={() => { setUnlocked((v) => !v); setPlaceId(''); setActivity('') }} />
+          <InfoTip text="Use only when the driver can't (phone stolen, lost or dead). No photo or location is recorded; your reason is kept on the stop and in the audit log. A pickup or drop-off done here shows Proof missing until a Proof of Pickup or Proof of Delivery is uploaded for it." />
+        </div>
       </div>
 
-      <p className="text-sm font-bold" style={{ color: unlocked ? '#ffffff' : MUTED }}>Complete a driver activity time stamp?</p>
+      <p className="mt-3 text-[12px] font-bold leading-tight" style={{ color: unlocked ? '#ffffff' : MUTED }}>
+        Complete a driver activity time stamp?
+      </p>
       {steps.length > 0 ? (
-        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
+        <div className="mt-2.5 grid grid-cols-1 min-[360px]:grid-cols-2 gap-x-[11px] gap-y-2">
           <label className="flex flex-col gap-1 min-w-0">
-            <span className="text-sm font-bold" style={{ color: labelColor }}>Location</span>
+            <span className="text-[14px] font-bold leading-tight" style={{ color: labelColor }}>Location</span>
             {/* A pop-up list, not a dropdown: the addresses are too long (user 2026-11-27). */}
-            <button type="button" disabled={locked} {...writeAccess(allowed)}
-              onClick={() => setPickerOpen(true)} aria-haspopup="dialog"
-              className={`${selectClass} h-[46px] flex items-center justify-between gap-2 text-left`}>
-              {/* One line, cut with an ellipsis, so the box stays the Activity box's
-                  height (user 2026-11-27); the full address is in the pop-up list. */}
-              {picked ? (
-                <TruncatedText className="flex-1" text={picked.address ? `${picked.place} · ${picked.address}` : picked.place}>
-                  {picked.place}
-                  {picked.address && <span className="font-normal text-white/70"> · {picked.address}</span>}
-                </TruncatedText>
-              ) : <span className="min-w-0 flex-1 text-white/60">Choose</span>}
-              <ChevronDown aria-hidden size={16} className="shrink-0 text-[#818181]" />
-            </button>
+            <span className="relative block">
+              <button type="button" disabled={locked} {...writeAccess(allowed)}
+                onClick={() => setPickerOpen(true)} aria-haspopup="dialog" aria-label="Location"
+                className={`${boxClass} flex items-center text-left`}>
+                {/* One line, cut with an ellipsis; the full address is in the pop-up list. */}
+                {picked ? (
+                  <TruncatedText className="flex-1" text={picked.address ? `${picked.place} · ${picked.address}` : picked.place}>
+                    {picked.place}
+                    {picked.address && <span className="font-normal text-white/70"> · {picked.address}</span>}
+                  </TruncatedText>
+                ) : <span className="min-w-0 flex-1" />}
+              </button>
+              {boxIcon('location')}
+            </span>
           </label>
           <label className="flex flex-col gap-1 min-w-0">
-            <span className="text-sm font-bold" style={{ color: labelColor }}>Activity</span>
-            <Dropdown value={activity} disabled={locked || !picked} {...writeAccess(allowed)}
-              onChange={(e) => setActivity(e.target.value)}
-              className={selectClass}>
-              <option value="" disabled>{picked ? 'Choose' : ''}</option>
-              {activities.map((a) => <option key={a} value={a}>{a}</option>)}
-            </Dropdown>
+            <span className="text-[14px] font-bold leading-tight" style={{ color: labelColor }}>Activity</span>
+            <span className="relative block">
+              <Dropdown value={activity} disabled={locked || !picked} chevron={false} {...writeAccess(allowed)}
+                onChange={(e) => setActivity(e.target.value)} aria-label="Activity"
+                className={boxClass}>
+                <option value="" disabled>{picked ? 'Choose' : ''}</option>
+                {activities.map((a) => <option key={a} value={a}>{a}</option>)}
+              </Dropdown>
+              {boxIcon('activity')}
+            </span>
           </label>
         </div>
       ) : (
-        <p className="text-sm font-bold" style={{ color: MUTED }}>Nothing to record right now.</p>
+        <p className="mt-2.5 text-[12px] font-bold" style={{ color: MUTED }}>Nothing to record right now.</p>
       )}
 
       {unlocked && steps.length > 0 && (
         <button type="button" disabled={busy || !picked || !activity} onClick={save} {...writeAccess(allowed)}
-          className={`${TEAL_BUTTON_CLASS} min-h-[56px] text-lg`}
-          style={{ background: '#4a3020', borderColor: PALETTE.orange, color: PALETTE.orange }}>
+          className={`${bigButton} mt-4`}
+          style={{ background: '#4a2f21', borderColor: PALETTE.orange, color: PALETTE.orange }}>
           Save transit update
         </button>
       )}
 
-      {office.length > 0 && (
-        <ToggleBox open={showEarlier} onOpenChange={setShowEarlier} title={`Earlier updates (${office.length})`}
-          triggerClassName="text-base" triggerStyle={{ color: unlocked ? PALETTE.cyan : MUTED }}>
-            <ul className="flex flex-col">
-              {office.map((e, i) => (
-                <li key={`${e.at}-${i}`} className="py-2 border-b border-dashed border-[#818181]/60 last:border-b-0">
-                  <p className="text-xs font-bold text-white break-words">{e.title}{e.detail ? ` · ${e.detail}` : ''}</p>
-                  <p className="text-xs font-bold" style={{ color: MUTED }}>{formatDateTime(e.at)} · By: the office</p>
-                </li>
-              ))}
-            </ul>
-        </ToggleBox>
+      {/* Only when the office has recorded something before (user 2026-12-01). */}
+      {hasEarlier && (
+        <div className="mt-4">
+          {/* No outline; the arrow right after the words (Figma, as Earlier pauses). */}
+          <ToggleBox open={showEarlier} onOpenChange={setShowEarlier} title={`Earlier updates (${office.length})`}
+            className="border-0 rounded-none"
+            triggerClassName="flex-none justify-start gap-1.5 px-0 py-1 text-[14px] leading-tight"
+            contentClassName="px-0 pb-0 pt-1"
+            triggerStyle={{ color: unlocked ? PALETTE.cyan : MUTED }}
+            chevronStyle={{ color: unlocked ? PALETTE.cyan : MUTED }}>
+              <ul className="flex flex-col">
+                {office.map((e, i) => (
+                  <li key={`${e.at}-${i}`} className="py-2 border-b border-dashed border-[#818181]/60 last:border-b-0">
+                    <p className="text-[10px] font-bold text-white break-words">{e.title}{e.detail ? ` · ${e.detail}` : ''}</p>
+                    <p className="text-[10px] font-bold" style={{ color: MUTED }}>{formatDateTime(e.at)} · By: the office</p>
+                  </li>
+                ))}
+              </ul>
+          </ToggleBox>
+        </div>
       )}
 
-      {status === 'in_transit' && openStops && (
+      {/* Locked frames show nothing past the boxes (and the earlier updates). */}
+      {unlocked && status === 'in_transit' && openStops && (
         <>
-          <div aria-hidden className="border-t border-[#424242]" />
-          <div className="rounded-[10px] border px-3.5 pt-2.5 pb-3.5 flex flex-col gap-3"
-            style={unlocked
-              ? { borderColor: PALETTE.red, background: '#2a0606' }
-              : { borderColor: '#424242', background: '#2a2828' }}>
+          <div aria-hidden className="mt-4 border-t border-[#424242]" />
+          <div className="mt-4 rounded-[10px] border px-[11px] pt-2.5 pb-3 flex flex-col gap-3 bg-[#141414]"
+            style={{ borderColor: hasEarlier ? '#424242' : 'rgba(246,38,38,0.6)' }}>
             <div className="flex items-start justify-between gap-2">
-              <p className="text-base font-bold" style={{ color: unlocked ? PALETTE.red : MUTED }}>The delivery failed?</p>
-              <InfoTip text="Truck or goods stolen, an accident, goods damaged, or the client refused: every drop-off not yet delivered is marked failed and the client and the office are told. This can't be undone." />
+              <p className="text-[14px] font-bold leading-tight" style={{ color: PALETTE.red }}>The delivery failed?</p>
+              <InfoTip color={hasEarlier ? undefined : PALETTE.red}
+                text="Truck or goods stolen, an accident, goods damaged, or the client refused: every drop-off not yet delivered is marked failed and the client and the office are told. This can't be undone." />
             </div>
-            <button type="button" disabled={locked} onClick={() => setIncident(true)} {...writeAccess(allowed)}
-              className={`${TEAL_BUTTON_CLASS} min-h-[56px] text-lg`}
-              style={unlocked
-                ? { background: '#5a0e0e', borderColor: PALETTE.red, color: PALETTE.red }
-                : { background: 'transparent', borderColor: MUTED, color: MUTED }}>
+            <button type="button" disabled={busy} onClick={() => setIncident(true)} {...writeAccess(allowed)}
+              className={bigButton}
+              style={{ background: '#4f1a1a', borderColor: PALETTE.red, color: PALETTE.red }}>
               Report a problem
             </button>
           </div>
         </>
       )}
-
-      <button
-        type="button"
-        onClick={() => { setUnlocked((v) => !v); setPlaceId(''); setActivity('') }}
-        aria-pressed={unlocked}
-        {...writeAccess(allowed)}
-        className={`${TEAL_BUTTON_CLASS} min-h-[40px]`}
-        style={TEAL_BUTTON_STYLE}
-      >
-        {unlocked ? <Lock size={16} /> : <LockOpen size={16} />}
-        {unlocked ? 'Lock' : 'Unlock'}
-      </button>
 
       <StopPickerModal
         open={pickerOpen}

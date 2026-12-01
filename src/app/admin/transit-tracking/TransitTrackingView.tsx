@@ -30,6 +30,7 @@ import { formatDuration } from '@/lib/duration'
 import SearchClearButton from '@/components/ui/SearchClearButton'
 import StatusFilterDropdown, { filterByStatus, type StatusFilter } from '@/components/map/StatusFilterDropdown'
 import { Tip } from '@/components/ui/tooltip'
+import { useResolvedBookingKey } from '@/lib/booking-url'
 
 const GOOGLE_MAPS_KEY    = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
 const GOOGLE_MAPS_MAP_ID = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID
@@ -211,8 +212,14 @@ function FitBounds({ fitKey, points }: { fitKey: string | null; points: { lat: n
   return null
 }
 
-export default function TransitTrackingView() {
-  const routeMap = useRouteMap()
+/**
+ * initialBookingKey: `?booking=202611-00193` from the address (Booking
+ * Management's "Track the live location in Transit Tracking" link), opened on
+ * its own route as a tap on the list does.
+ */
+export default function TransitTrackingView({ initialBookingKey }: { initialBookingKey?: string }) {
+  const startId  = useResolvedBookingKey(initialBookingKey)
+  const routeMap = useRouteMap(startId ?? null)
   const { loadBookings: rmLoad, select: rmSelect, clear: rmClear, refreshRoute: rmRefresh, reloadRoute: rmReload } = routeMap
   const user     = useAuthStore((s) => s.user)
 
@@ -238,6 +245,15 @@ export default function TransitTrackingView() {
   const [totalDuration, setTotalDuration] = useState(0)
   const [mapMode,       setMapMode]       = useState<MapMode>('all')
   const [following,     setFollowing]     = useState(true)
+
+  // The booking from the address, once looked up: show its route, not the fleet.
+  const [openedStart, setOpenedStart] = useState<string | null>(null)
+  if (startId && startId !== openedStart) {
+    setOpenedStart(startId)
+    setMapMode('single')
+    setDetailOpen(true)
+    setFollowing(true)
+  }
 
   const fleet = useFleetPositions()
 

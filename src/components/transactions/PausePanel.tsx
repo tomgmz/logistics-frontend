@@ -26,6 +26,8 @@ import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { usePanelSection } from '@/components/ui/PanelReady'
 import Dropdown from '@/components/ui/Dropdown'
 import DatePicker from '@/components/ui/DatePicker'
+import TimePicker from '@/components/ui/TimePicker'
+import { InfoTip } from '@/app/admin/booking-management/BookingDetailParts'
 
 /**
  * Staff view of the pauses on one booking: a way to pause a delivery in
@@ -156,6 +158,25 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
   useLiveTable(['live:bookings'], () => { void load() })
 
   const open = pauses.find((p) => !p.resumed_at) ?? null
+
+  // While paused: what still stops the vehicle going back on the road (out of
+  // service, or an open breakdown / accident report that says the trip can't
+  // continue). End Pause stays off until it is fixed or the vehicle replaced;
+  // the server refuses it too.
+  const [vehicleProblem, setVehicleProblem] = useState<string | null>(null)
+  const pauseOpen = !!open
+  const checkVehicle = useCallback(async () => {
+    try {
+      setVehicleProblem(await pauseService.vehicleCheck(bookingId))
+    } catch {
+      // The server still refuses End Pause on its own; the button just isn't pre-warned.
+      setVehicleProblem(null)
+    }
+  }, [bookingId])
+  useEffect(() => { if (pauseOpen) void checkVehicle() }, [pauseOpen, checkVehicle])
+  // The Fleet Manager's inspection, a report resolved, or a replaced vehicle clears it live.
+  useLiveTable(['live:trucks', 'live:driver_reports', 'live:bookings'], () => { void checkVehicle() }, { enabled: pauseOpen })
+  const resumeBlocked = pauseOpen && !!vehicleProblem
   const past = pauses.filter((p) => !!p.resumed_at)
   const canPause = canAct && inTransit && !open && !pausedAt
   if (!open && past.length === 0 && !canPause) return null
@@ -241,47 +262,65 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
       onUpdated()
     } catch (err) {
       appToast.error(getApiErrorMessage(err, 'Could not end the pause.'))
+      // Refused for the vehicle: show why on the card and switch the button off.
+      setAsking(false)
+      void checkVehicle()
     } finally {
       setBusy(false)
     }
   }
 
-  // Figma "delivery paused" frames (2026-11-14): one red card that holds the
-  // Pause button, or the pause in force (continuation, End Pause) and the
-  // earlier pauses.
-  const inputBox = 'w-full min-w-0 min-h-[46px] rounded-[10px] border border-[#424242] bg-[#0a0a0a] px-3 text-sm font-bold text-white outline-none [color-scheme:dark] disabled:opacity-50'
-  const fieldLabel = 'flex flex-col gap-1.5 text-sm font-bold text-[#818181] min-w-0'
+  // Figma Pause delivery, five states (user 2026-12-01, 1x screenshots):
+  //  1 not paused: "Pause delivery" + (i), the question, the red button.
+  //  2 paused, no continuation: since / by, Remarks box, "No continuation date set yet"
+  //    + Set continuation date, End Pause.
+  //  3 setting it: date + call time boxes, the hint, Cancel / Save and notify.
+  //  4 set: the date and call time shown, the hint, Change date.
+  //  5 Earlier pauses (n) under End Pause, listing every past pause.
+  // End Pause can be pressed at any time (user 2026-12-01); the server still
+  // refuses it while the vehicle isn't cleared, and the toast says why.
+  const inputBox = 'w-full min-w-0 h-[35px] rounded-[6px] border border-[#424242] bg-[#0a0a0a] px-2.5 text-[10px] font-bold text-white outline-none [color-scheme:dark] disabled:opacity-50'
+  const fieldLabel = 'flex flex-col gap-1.5 text-[10px] font-bold text-[#818181] min-w-0'
   const hint = (
-    <p className="text-xs font-bold leading-snug" style={{ color: MUTED }}>
+    <p className="text-[9px] font-bold leading-snug" style={{ color: MUTED }}>
       The planned arrival moves to that day and call time. The client is told the date and the new expected arrival; the driver the date and the call time, with a reminder an hour before.
     </p>
   )
-  const bigGreen = 'w-full min-h-[56px] rounded-[10px] border text-lg font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
-  const greenStyle = { background: '#2a1e0c', borderColor: PALETTE.green, color: PALETTE.green }
-  const tealSmall = 'w-full min-h-[40px] rounded-[5px] border text-sm font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+  const bigButton = 'w-full h-[44px] rounded-[10px] border text-[14px] font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+  // Figma booking_panel_updated (2026-12-01): Pause is red, End Pause grey and white.
+  const pauseStyle = { background: '#1c0a0a', borderColor: PALETTE.red, color: PALETTE.red }
+  const endStyle   = { background: '#2a2a2a', borderColor: '#c4c4c4', color: '#ffffff' }
+  // 22px in the design; the invisible ::before gives a finger more to hit.
+  const tealSmall = "relative w-full h-[22px] rounded-[3px] border-[0.5px] text-[10px] font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed before:absolute before:-inset-y-2.5 before:inset-x-0 before:content-['']"
   const tealStyle = { background: '#1f3533', borderColor: PALETTE.cyan, color: PALETTE.cyan }
   const redCard = (open || canPause)
 
+  // Figma (user 2026-12-01): "Earlier pauses (n) ⌄" in cyan with no outline,
+  // then each pause: the reason in white, then "paused - resumed · Resumed by:
+  // name" in grey, dashed rules between them. Alone (no pause running, no Pause
+  // button) it keeps the card look so it still reads as a card.
   const earlier = past.length > 0 && (
-    // Alone in the card (no pause running, no Pause button), its outline IS the card, so
-    // there aren't two outlines one inside the other (user 2026-11-16).
     <ToggleBox open={showPast} onOpenChange={setShowPast} title={`Earlier pauses (${past.length})`}
       triggerStyle={{ color: PALETTE.cyan }}
+      chevronStyle={{ color: PALETTE.cyan }}
       {...(redCard
-        ? { triggerClassName: 'text-base' }
+        ? {
+            className:        'border-0 rounded-none',
+            triggerClassName: 'flex-none justify-start gap-1.5 px-0 py-1 text-[14px] leading-tight',
+            contentClassName: 'px-0 pb-0 pt-1',
+          }
         : CARD_TOGGLE)}>
         <ul className="flex flex-col list-none p-0 m-0">
           {past.map((p) => (
-            <li key={p.pause_id} className="py-2 border-b border-dashed border-[#818181]/60 last:border-b-0 flex flex-col gap-0.5">
-              <span className="text-xs font-bold text-white whitespace-pre-wrap break-words">
+            <li key={p.pause_id} className="py-2.5 border-b border-dashed border-[#818181]/60 last:border-b-0 flex flex-col gap-1">
+              <span className="text-[10px] font-bold leading-tight text-white whitespace-pre-wrap break-words">
                 {pauseReasonLabel(p.reason)}{p.note ? ` · ${p.note}` : ''}
               </span>
-              <span className="text-xs font-bold" style={{ color: MUTED }}>
-                {formatDateTime(p.paused_at)} - {formatDateTime(p.resumed_at)} ({duration(p.paused_at, p.resumed_at)})
+              <span className="text-[10px] font-bold leading-tight break-words" style={{ color: MUTED }}>
+                {formatDateTime(p.paused_at)} - {formatDateTime(p.resumed_at)}
                 {' · '}{p.resumed_via === 'staff' && personName(p.resumer)
                   ? `Resumed by: ${personName(p.resumer)}`
                   : ENDED_BY[p.resumed_via ?? ''] ?? 'Ended'}
-                {p.resume_note ? ` · ${p.resume_note}` : ''}
               </span>
             </li>
           ))}
@@ -291,21 +330,22 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
 
   return (
     <div className={redCard
-      ? 'rounded-[15px] border px-3.5 sm:px-4 pt-3 pb-4 flex flex-col gap-3'
+      ? 'rounded-[10px] border px-[15px] pt-2.5 pb-4 flex flex-col gap-3'
       // Only "Earlier pauses" in it: that box draws the card itself.
       : 'flex flex-col gap-3'}
-      style={redCard ? { borderColor: PALETTE.red, background: '#250505' } : undefined}>
+      style={redCard ? { borderColor: PALETTE.red, background: '#171111' } : undefined}>
       {canPause && (
         <>
-          <div className="flex items-center gap-2">
-            <PauseCircle size={22} strokeWidth={2} style={{ color: PALETTE.red }} className="shrink-0" />
-            <h3 className="text-base font-bold leading-tight" style={{ color: PALETTE.red }}>Pause delivery</h3>
+          <div className="flex items-center gap-[5px]">
+            <PauseCircle size={18} strokeWidth={2} style={{ color: PALETTE.red }} className="shrink-0" />
+            <h3 className="flex-1 min-w-0 text-[14px] font-bold leading-[18px]" style={{ color: PALETTE.red }}>Pause delivery</h3>
+            <InfoTip text="The driver waits until the office resumes it; only the Operations Manager or the Company Administrator can end a pause. The client sees the reason, not the note." />
           </div>
-          <p className="text-sm font-bold text-white leading-snug">
-            Something stopping the truck (weather, a breakdown, a closed stop)? Pause the delivery; only the office can resume it.
+          <p className="text-[12px] font-bold text-white leading-snug">
+            Something stopping the transit (weather, a breakdown, a closed stop)? Pause the delivery.
           </p>
           <button type="button" disabled={busy} onClick={() => setPausing(true)} {...writeAccess(allowed)}
-            className={bigGreen} style={greenStyle}>
+            className={bigButton} style={pauseStyle}>
             Pause delivery
           </button>
         </>
@@ -313,20 +353,20 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
 
       {open && (
         <>
-          <div className="flex items-start gap-2">
-            <PauseCircle size={22} strokeWidth={2} style={{ color: PALETTE.red }} className="shrink-0" />
+          <div className="flex items-start gap-[5px]">
+            <PauseCircle size={18} strokeWidth={2} style={{ color: PALETTE.red }} className="shrink-0" />
             <div className="min-w-0">
-              <h3 className="text-base font-bold leading-tight" style={{ color: PALETTE.red }}>Delivery paused</h3>
-              <p className="text-xs font-bold leading-snug mt-0.5" style={{ color: PALETTE.green }}>
+              <h3 className="text-[14px] font-bold leading-[18px]" style={{ color: PALETTE.red }}>Delivery paused</h3>
+              <p className="text-[10px] font-bold leading-tight text-white">
                 Since {formatDateTime(open.paused_at)} ({duration(open.paused_at, null)})
                 {personName(open.pauser) ? ` · by ${personName(open.pauser)}` : ''}
               </p>
             </div>
           </div>
-          <p className="text-xs font-bold leading-snug whitespace-pre-wrap break-words">
-            <span style={{ color: PALETTE.red }}>Remarks:</span>{' '}
-            <span className="text-white">{pauseReasonLabel(open.reason)}{open.note ? ` · ${open.note}` : ''}</span>
-          </p>
+          <div className="rounded-[6px] bg-[#0a0a0a] px-2 py-1.5 text-[10px] font-bold leading-snug whitespace-pre-wrap break-words">
+            <p className="m-0" style={{ color: PALETTE.red }}>Remarks:</p>
+            <p className="m-0 mt-1 text-white">{pauseReasonLabel(open.reason)}{open.note ? ` · ${open.note}` : ''}</p>
+          </div>
           {(open.latitude != null && open.longitude != null) && (
             <MapPointLink className="text-xs font-bold underline self-start text-[#4DF9ED]"
               point={{ latitude: open.latitude, longitude: open.longitude, label: 'Where the truck was when paused' }}>
@@ -355,7 +395,9 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
                 </p>
               )}
               <p className="text-xs font-bold leading-snug" style={{ color: MUTED }}>
-                End the pause if it is safe to go, or answer &ldquo;Not yet&rdquo; with a reason for the driver.
+                {resumeBlocked
+                  ? <>The vehicle isn&rsquo;t cleared yet, so the pause can&rsquo;t end. Answer &ldquo;Not yet&rdquo; with a reason for the driver.</>
+                  : <>End the pause if it is safe to go, or answer &ldquo;Not yet&rdquo; with a reason for the driver.</>}
               </p>
               {canAct && (
                 <button type="button" disabled={busy} onClick={() => setDeclining(true)} {...writeAccess(allowed)}
@@ -373,25 +415,25 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
           )}
 
           {/* When it continues: a date for the client, plus a call time for the driver. */}
-          <div className="rounded-[15px] border border-[#424242] bg-[#141414] px-3.5 sm:px-4 py-3 flex flex-col gap-3">
+          <div className="rounded-[8px] border border-[#424242] bg-[#1b1b1b] px-[11px] py-2.5 flex flex-col gap-2.5">
             {!open.expected_resume_date && (
-              <p className="text-sm font-bold leading-snug" style={{ color: PALETTE.cyan }}>
+              <p className="text-[12px] font-bold leading-tight" style={{ color: PALETTE.cyan }}>
                 No continuation date set yet — the client sees the delivery date as to be confirmed
               </p>
             )}
             {planning ? (
               <>
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
-                  <label className={fieldLabel}>
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
+                  <div className={fieldLabel}>
                     Continuation date
-                    <DatePicker value={planDate} min={phDay(Date.now())} disabled={busy}
-                      onChange={setPlanDate} className={inputBox} aria-label="Continuation date" />
-                  </label>
-                  <label className={fieldLabel}>
+                    <DatePicker value={planDate} min={phDay(Date.now())} disabled={busy} iconRight
+                      placeholder="MM/DD/YYYY" onChange={setPlanDate} className={inputBox} aria-label="Continuation date" />
+                  </div>
+                  <div className={fieldLabel}>
                     Driver call time
-                    <input type="time" value={planTime} step={300} disabled={busy}
-                      onChange={(e) => setPlanTime(e.target.value)} className={inputBox} />
-                  </label>
+                    <TimePicker value={planTime} disabled={busy} onChange={setPlanTime}
+                      className={inputBox} aria-label="Driver call time" />
+                  </div>
                 </div>
                 {continuationWarnings(planDate, planTime, plate, route).map((w) => (
                   <p key={w} className="text-xs font-bold" style={{ color: PALETTE.orange }}>{w}</p>
@@ -414,7 +456,7 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
               </>
             ) : open.expected_resume_date ? (
               <>
-                <div className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                   <div className={fieldLabel}>
                     Continuation date
                     <span className={`${inputBox} flex items-center`}>{dayLabel(open.expected_resume_date.slice(0, 10))}</span>
@@ -452,9 +494,17 @@ export default function PausePanel({ bookingId, pausedAt, inTransit, canControl,
             )}
           </div>
 
+          {resumeBlocked && (
+            <div className="rounded-[15px] border px-3.5 sm:px-4 py-3 flex flex-col gap-1"
+              style={{ borderColor: PALETTE.orange, background: '#2a1605' }}>
+              <h4 className="text-sm font-bold leading-tight" style={{ color: PALETTE.orange }}>Vehicle not cleared to continue</h4>
+              <p className="text-xs font-bold text-white leading-snug break-words">{vehicleProblem}</p>
+            </div>
+          )}
+
           {canAct && (
             <button type="button" disabled={busy} onClick={() => setAsking(true)} {...writeAccess(allowed)}
-              className={bigGreen} style={greenStyle}>
+              className={bigButton} style={endStyle}>
               {busy ? 'Saving…' : 'End Pause'}
             </button>
           )}

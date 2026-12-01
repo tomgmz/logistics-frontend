@@ -1,7 +1,7 @@
 'use client'
 
 import TableEmptyState from '@/components/ui/TableEmptyState'
-import { Package as EmptyBookingsIcon } from 'lucide-react'
+import { Package as EmptyBookingsIcon, Truck } from 'lucide-react'
 
 import { PanelReadyGate, PanelSectionFlag, PanelSpinner } from '@/components/ui/PanelReady'
 import Pagination from '@/components/ui/Pagination'
@@ -24,13 +24,12 @@ import {
   Boxes,
   History,
   CalendarRange,
-  Pencil,
 } from 'lucide-react'
 
 import { subscribeBroadcast } from '@/lib/realtime/sharedBroadcast'
 import { pickDriver, pickTruck, type CrewSelection, type PairFilled } from '@/lib/crew-pairing'
 import { codingFlagFor, type CodingFlag } from '@/lib/number-coding'
-import { formatPhDateTime, submittedAfterCloseToday } from '@/lib/office-hours'
+import { formatPhDateTime, parseDbTimestamp, submittedAfterCloseToday } from '@/lib/office-hours'
 import { licenseFlagForDelivery } from '@/lib/license-expiry'
 import { useModuleAccess, writeAccess } from '@/components/layout/ModuleAccess'
 import type { BookingDetail } from '@/app/types/maps/routemap.types'
@@ -87,7 +86,7 @@ import PausePanel from '@/components/transactions/PausePanel'
 import BreakdownPanel from '@/components/transactions/BreakdownPanel'
 import OfficeProgressPanel from '@/components/transactions/OfficeProgressPanel'
 import LateConfirmationsPanel from '@/components/transactions/LateConfirmationsPanel'
-import DeliveryEventsPanel from '@/components/transactions/DeliveryEventsPanel'
+import Link from 'next/link'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import { useRecordLock, useRecordLocks } from '@/lib/hooks/useRecordLock'
 import RecordLockBanner, { RecordLockBadge } from '@/components/ui/RecordLockBanner'
@@ -109,15 +108,15 @@ import {
   TEAL_BUTTON_CLASS,
   TEAL_BUTTON_STYLE,
   CrewCard,
-  type SelfCheck,
-  SLIM_TEAL_BUTTON_CLASS,
+  CardBarButton,
+  LockToggle,
   type CrewSummary,
 } from './BookingDetailParts'
 
 import { useTablePageSize } from '@/lib/hooks/useTablePageSize'
 import Dropdown from '@/components/ui/Dropdown'
 import { FieldError, errorBorder } from '@/components/ui/FieldError'
-import { useResolvedBookingKey } from '@/lib/booking-url'
+import { bookingQuery, useResolvedBookingKey } from '@/lib/booking-url'
 import { TruncatedText } from '@/components/ui/TruncatedText'
 import { ORDER_LABELS, isReversed, orderField, orderRules, reverseParam, withoutOrder } from '@/lib/table-order'
 import { Tip } from '@/components/ui/tooltip'
@@ -648,7 +647,8 @@ function AssignmentPanel({
     helper:       savedHelperName,
     vehicle:      truckLabel.replace(' · ', ', '),
     vendorName:   vendorLabel,
-    selfCheck:    selfCheckOf(detail),
+    // No BLOWBAGETS Self line on the Assigned card (user 2026-12-01): the
+    // driver's answer is in History → Transaction Activities.
   }
   const bigButton = (
     <button
@@ -667,34 +667,14 @@ function AssignmentPanel({
   return (
     <>
       {isAssigned ? (
+        // Figma node 3489-4839 (2026-12-01): Unlock at the top right; the
+        // "Change vehicle and driver" bar stays grey until the card is unlocked.
         <CrewCard crew={crew} showDetail={editing}
+          headerAction={<LockToggle unlocked={editing} disabled={assignBusy} allowed={canEdit} onToggle={toggleEditing} />}
           extra={selectedCoding && !pickerOpen ? <CodingNotice flag={selectedCoding} plate={selectedPlate!} /> : null}>
-          {editing ? (
-            <div className="space-y-2">
-              {bigButton}
-              {/* Back to the slim Edit bar; nothing on the booking changes. */}
-              <button
-                type="button"
-                disabled={assignBusy}
-                onClick={toggleEditing}
-                className="w-full min-h-[44px] rounded-xl text-sm font-bold border border-white/15
-                           text-white/60 hover:text-white hover:border-white/30 transition-colors disabled:opacity-40"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={assignBusy}
-              onClick={toggleEditing}
-              {...writeAccess(canEdit)}
-              className={SLIM_TEAL_BUTTON_CLASS}
-              style={TEAL_BUTTON_STYLE}
-            >
-              <Pencil size={16} /> Edit
-            </button>
-          )}
+          <CardBarButton active={editing} disabled={assignBusy} allowed={canEdit} onClick={onOpenPicker}>
+            {title}
+          </CardBarButton>
         </CrewCard>
       ) : hideEmptyCard ? null : (
         <div className={`${CARD_CLASS} px-3.5 sm:px-4 pt-3 pb-4 space-y-3`}>
@@ -1061,17 +1041,6 @@ function CodingNotice({ flag, plate }: { flag: CodingFlag; plate: string }) {
       </div>
     </div>
   )
-}
-
-/** BLOWBAGETS Self for the crew card: the driver's answer at Start Navigation (2026-11-28). */
-function selfCheckOf(d: BookingDetail): SelfCheck {
-  return {
-    at:        d.driver_self_check_at ?? null,
-    name:      d.driver_self_check_name ?? null,
-    unfitAt:   d.driver_unfit_at ?? null,
-    unfitName: d.driver_unfit_name ?? null,
-    started:   ['in_transit', 'delivered', 'completed', 'failed'].includes(String(d.status)),
-  }
 }
 
 // Read-only view of a BLOWBAGETS inspection that was recorded against the booking
@@ -2080,7 +2049,6 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   })()
   // ── Progress steps ───────────────────────────────────────────────────────
   const isOpsOrAdmin = roleView === 'admin' || roleView === 'operations_manager'
-  if (crewSummary && detail) crewSummary.selfCheck = selfCheckOf(detail)
   const crewLine = crewSummary ? [crewSummary.vehicle, crewSummary.driver].filter(Boolean).join(' · ') || null : null
   const dropoffCounts = {
     total:  sortedStops.length,
@@ -2594,14 +2562,39 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                       {/* Transaction documents */}
                       <TransactionDocs docs={d?.transaction_documents ?? []} />
 
-                      {/* Booking status. Figma order (2026-11-14): what happened on the
-                          road, who is driving, complete for the driver, pause, then the
-                          driver and vehicle; after delivery, the client's confirmation. */}
-                      <section data-jump="Booking Status" className="space-y-3">
-                        {!showStageActions && (
+                      {/* Booking status (user 2026-12-01): the status banner first (trip
+                          started / awaiting the client's confirmation), notices, then the
+                          driver and vehicle card, complete for the driver, and pause.
+                          What happened on the road is in History. */}
+                      {/* Approved (user 2026-12-01): no Booking Status; the stepper's
+                          "Choose vehicle and driver" is the only action. The section
+                          stays mounted with no box of its own ('contents') because the
+                          assignment panel inside holds that button's pop-up. */}
+                      <section data-jump={stage === 'approved' ? undefined : 'Booking Status'}
+                        className={stage === 'approved' ? 'contents' : 'space-y-3'}>
+                        {!showStageActions && stage !== 'approved' && (
                           <SectionHeading tone="bright" icon={<CalendarRange size={18} strokeWidth={2} />}>
                             Booking Status
                           </SectionHeading>
+                        )}
+
+                        {/* On the road: when the driver set off, and where to watch
+                            the truck (Figma booking status, 2026-12-01). What
+                            happened on the road is in History below. */}
+                        {stage === 'in_transit' && currentAssignment?.pickup_time && (
+                          <TripStartedBanner
+                            startedAt={currentAssignment.pickup_time}
+                            trackingHref={TRACKING_PATH[roleView]
+                              ? `${TRACKING_PATH[roleView]}${bookingQuery(detail)}`
+                              : null}
+                          />
+                        )}
+
+                        {/* Delivered: waiting on the client. Staff can only resolve a reported problem. */}
+                        {(roleView === 'admin' || roleView === 'operations_manager') && (
+                          <CompletionPanel booking={detail as unknown as BookingWithRelations} mode="staff" canAct={canEdit}
+                            look="booking"
+                            onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage() }} />
                         )}
 
                         {/* Approve / Reject live in the progress step at the top (2026-11-24). */}
@@ -2668,35 +2661,6 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                           onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
                         />
 
-                        {/* Everything that changed on the road, in time order. */}
-                        <DeliveryEventsPanel bookingId={detail.booking_id} />
-
-                        {/* The driver can't (phone stolen or dead): the office records
-                            the next step for them, or a problem on the road. Locked
-                            until unlocked. */}
-                        <OfficeProgressPanel
-                          bookingId={detail.booking_id}
-                          status={stage}
-                          fleetReturned={!!(detail as { fleet_return_at?: string | null }).fleet_return_at}
-                          paused={!!(detail as { paused_at?: string | null }).paused_at}
-                          canAct={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
-                          allowed={canEdit}
-                          onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
-                        />
-
-                        {/* Pausing a delivery in transit, and ending the pause: the
-                            Operations Manager's and the Company Administrator's, never
-                            the driver's. Also lists every earlier pause. */}
-                        <PausePanel
-                          bookingId={detail.booking_id}
-                          pausedAt={(detail as { paused_at?: string | null }).paused_at}
-                          inTransit={stage === 'in_transit'}
-                          canControl={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
-                          allowed={canEdit}
-                          onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
-                          plate={currentAssignment?.trucks?.plate_number ?? currentAssignment?.vendor_vehicle_plate ?? null}
-                          route={detail}
-                        />
 
                         {/* Driver / vehicle assignment (Approved, Assigned). */}
                         {showAssignment && (
@@ -2791,12 +2755,35 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                           />
                         )}
 
-                        {/* Delivered: waiting on the client. Staff can only resolve a reported problem. */}
-                        {(roleView === 'admin' || roleView === 'operations_manager') && (
-                          <CompletionPanel booking={detail as unknown as BookingWithRelations} mode="staff" canAct={canEdit}
-                            look="booking"
-                            onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage() }} />
-                        )}
+
+                        {/* The driver can't (phone stolen or dead): the office records
+                            the next step for them, or a problem on the road. Locked
+                            until unlocked. */}
+                        <OfficeProgressPanel
+                          bookingId={detail.booking_id}
+                          status={stage}
+                          fleetReturned={!!(detail as { fleet_return_at?: string | null }).fleet_return_at}
+                          paused={!!(detail as { paused_at?: string | null }).paused_at}
+                          canAct={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
+                          allowed={canEdit}
+                          onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
+                        />
+
+                        {/* Pausing a delivery in transit, and ending the pause: the
+                            Operations Manager's and the Company Administrator's, never
+                            the driver's. Also lists every earlier pause. Not on a
+                            Completed booking (user 2026-12-01): nothing can be done to
+                            it, and its pauses are in History. */}
+                        {stage !== 'completed' && <PausePanel
+                          bookingId={detail.booking_id}
+                          pausedAt={(detail as { paused_at?: string | null }).paused_at}
+                          inTransit={stage === 'in_transit'}
+                          canControl={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
+                          allowed={canEdit}
+                          onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
+                          plate={currentAssignment?.trucks?.plate_number ?? currentAssignment?.vendor_vehicle_plate ?? null}
+                          route={detail}
+                        />}
                       </section>
 
                       {/* Figma (2026-11-14): Trips, Stop Times, Changes after
@@ -2867,6 +2854,44 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   )
 }
 
+
+/**
+ * Each portal's Transit Tracking page. The General Manager has no Transit
+ * Tracking module, so their banner names it without a link.
+ */
+const TRACKING_PATH: Record<BookingRoleView, string | null> = {
+  admin:              '/admin/transit-tracking',
+  operations_manager: '/operations_admin/transit-tracking',
+  general_manager:    null,
+}
+
+/**
+ * Figma booking status (2026-12-01): "The driver started the trip on [date],
+ * [time]. Track the live location in the Transit Tracking module." The link
+ * opens this booking's route there (?booking=).
+ */
+function TripStartedBanner({ startedAt, trackingHref }: { startedAt: string; trackingHref: string | null }) {
+  const at   = parseDbTimestamp(startedAt)
+  const date = at.toLocaleDateString('en-US', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' })
+  const time = at.toLocaleTimeString('en-US', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' })
+  return (
+    <div
+      className="flex items-start gap-3 rounded-xl border px-4 py-3 font-[family-name:var(--font-alegreya-sc)] font-bold text-[15px] leading-snug"
+      style={{ borderColor: 'rgba(77,249,237,0.7)', background: 'rgba(77,249,237,0.16)', color: PALETTE.cyan }}
+    >
+      <Truck size={20} strokeWidth={2} className="shrink-0 mt-0.5" aria-hidden />
+      <p className="m-0 min-w-0 break-words">
+        The driver started the trip on {date}, {time}. Track the live location in the{' '}
+        {trackingHref ? (
+          <Link href={trackingHref} className="underline underline-offset-2">Transit Tracking</Link>
+        ) : (
+          'Transit Tracking'
+        )}{' '}
+        module.
+      </p>
+    </div>
+  )
+}
 
 /** "1,200 kg · 4.5 CBM" under the Stop Times title. */
 function stopTimesSummary(weightKg: number | null, volumeCbm: number | null): string | null {

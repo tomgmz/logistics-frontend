@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { Pencil, X } from 'lucide-react'
+import { X } from 'lucide-react'
 
 import { assignmentService } from '@/lib/services/admin/assignment.service'
 import type { DriverUser } from '@/app/types/admin/user-management.types'
@@ -10,7 +10,6 @@ import { isAssignable, type Truck } from '@/app/types/truck.types'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
 import { useVehicleTypeOptions } from '@/lib/hooks/useVehicleTypes'
 import { plateError } from '@/lib/validation/plate'
-import { writeAccess } from '@/components/layout/ModuleAccess'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import ReusableModal from '@/components/layout/ReusableModal'
@@ -21,10 +20,9 @@ import { EMPTY_CARGO_SUMMARY } from '@/lib/cargo/summary'
 import type { CargoSummary } from '@/lib/cargo/summary'
 import { PALETTE } from '@/lib/palette'
 import { CYAN, MUTED } from './transaction-theme'
-import { CrewCard, SLIM_TEAL_BUTTON_CLASS, TEAL_BUTTON_CLASS, TEAL_BUTTON_STYLE, type CrewSummary } from '@/app/admin/booking-management/BookingDetailParts'
+import { CardBarButton, CrewCard, LockToggle, type CrewSummary } from '@/app/admin/booking-management/BookingDetailParts'
 import Dropdown from '@/components/ui/Dropdown'
 import { FieldError } from '@/components/ui/FieldError'
-import { Tip } from '@/components/ui/tooltip'
 
 const ORANGE = PALETTE.orange
 
@@ -44,8 +42,9 @@ const ORANGE = PALETTE.orange
  * "Edit" unlocks the Replace button first, so it is never pressed by accident.
  * A Read Only tier sees both, disabled.
  *
- * Also lists every replacement made on the booking (any status), so who drove
- * which part stays readable. Renders nothing when there is neither.
+ * The card lists only the crew assigned now; every replacement, and who drove
+ * which part, is in History → Transit Activities. Renders nothing when there
+ * is no crew and no Replace button.
  */
 
 type Source = 'company' | 'vendor'
@@ -275,27 +274,28 @@ export default function ReplaceCrewPanel({
       {/* Figma 2048-1485 (user 2026-11-17): the crew, a full-width Edit, and
           Edit turns into the big button. Only while the delivery is paused.
           After delivery the card lists the crew with no button. */}
+      {/* Figma booking_panel_updated2 (2026-12-01): Lock / Unlock at the top
+          right; under a rule, "Replace driver or vehicle?" and the big button,
+          grey until unlocked. Unlocks only while the delivery is paused. */}
       {crew && (
-        <CrewCard crew={crew} showDetail={editing && paused}>
+        <CrewCard crew={crew} showDetail={editing && paused}
+          // Figma In Transit (nodes 3489-4883 / 3296-15117): Unlock always looks
+          // the same. Not paused, a tap says why instead (works on touch too).
+          headerAction={canShowButton && (
+            <LockToggle unlocked={editing && paused} disabled={busy} allowed={allowed}
+              onToggle={() => paused
+                ? setEditing((v) => !v)
+                // One key per booking: tapping again refreshes the one message, never stacks copies.
+                : appToast.info('Pause the delivery first to replace the driver or vehicle.', { action: 'replace-crew-locked', entityId: bookingId })} />
+          )}>
           {canShowButton && (
-            editing && paused ? (
-              <button type="button" disabled={busy} onClick={() => void openPicker()} {...writeAccess(allowed)}
-                className={`${TEAL_BUTTON_CLASS} min-h-[56px] text-lg`} style={TEAL_BUTTON_STYLE}>
+            <>
+              <div aria-hidden className="border-t border-[#424242]" />
+              <p className="text-[14px] font-bold text-white leading-[18px]">Replace driver or vehicle?</p>
+              <CardBarButton active={editing && paused} disabled={busy} allowed={allowed} onClick={() => void openPicker()}>
                 Replace vehicle and driver
-              </button>
-            ) : (
-              <>
-                <Tip label={paused ? undefined : 'Pause the delivery first to replace the driver or vehicle.'}><button type="button" disabled={!paused || busy} onClick={() => setEditing(true)} {...writeAccess(allowed)}
-                  className={SLIM_TEAL_BUTTON_CLASS} style={TEAL_BUTTON_STYLE}>
-                  <Pencil size={16} /> Edit
-                </button></Tip>
-                {!paused && (
-                  <p className="text-xs font-bold leading-snug -mt-1" style={{ color: MUTED }}>
-                    Pause the delivery first to replace the driver or vehicle.
-                  </p>
-                )}
-              </>
-            )
+              </CardBarButton>
+            </>
           )}
         </CrewCard>
       )}
