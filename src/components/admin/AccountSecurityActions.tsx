@@ -65,10 +65,14 @@ function TemporaryPasswordModal({ result, name, onClose }: {
   name:    string
   onClose: () => void
 }) {
-  const [copied, setCopied] = useState(false)
+  const [copied,   setCopied]   = useState(false)
+  const [askClose, setAskClose] = useState(false)
   const textRef = useRef<HTMLSpanElement>(null)
 
+  // Shown once: closing loses it for good, so Done asks first (the AWS / GitHub
+  // "you won't see this secret again" pattern).
   function done() {
+    setAskClose(false)
     setCopied(false)
     onClose()
   }
@@ -93,6 +97,7 @@ function TemporaryPasswordModal({ result, name, onClose }: {
   }
 
   return (
+    <>
     <ReusableModal
       open={!!result}
       title={`Temporary password for ${name}`}
@@ -100,7 +105,7 @@ function TemporaryPasswordModal({ result, name, onClose }: {
       confirmLabel="Done"
       hideCancel
       disableBackdropClose
-      onConfirm={done}
+      onConfirm={() => setAskClose(true)}
     >
       {result && (
         <div className="mt-4 space-y-3">
@@ -130,6 +135,17 @@ function TemporaryPasswordModal({ result, name, onClose }: {
         </div>
       )}
     </ReusableModal>
+    <ReusableModal
+      open={!!result && askClose}
+      zClassName="z-[95]"
+      title="Close the temporary password?"
+      description={`It will not be shown again. If you have not given it to ${name} yet${copied ? '' : ' or copied it'}, go back. Once closed, the only way to get one is to reset their password again.`}
+      confirmLabel="Yes, Close"
+      cancelLabel="Go Back"
+      onConfirm={done}
+      onCancel={() => setAskClose(false)}
+    />
+    </>
   )
 }
 
@@ -323,6 +339,13 @@ function VerificationChoice({ user, value, onChange, error }: {
 
 const VERIFY_ERROR = 'Say how you confirmed it is really them.'
 
+/** The chosen identity check in words, repeated on the final confirmation. */
+function verificationText(user: AnyUser, v: IdentityVerification): string {
+  return v === 'callback'
+    ? `You called them back on ${user.phone?.trim() || 'the number on file'}.`
+    : 'You saw them in person with an ID.'
+}
+
 // ── The hook a page uses ───────────────────────────────────────────────────
 
 export function useAccountSecurity(onDone: () => unknown): {
@@ -340,6 +363,10 @@ export function useAccountSecurity(onDone: () => unknown): {
   const [verified,    setVerified]    = useState<IdentityVerification | null>(null)
   const [verifyTried, setVerifyTried] = useState(false)
   const verifyError = verifyTried && !verified ? VERIFY_ERROR : undefined
+  // Last check before the reset is sent: the current password stops working at once.
+  const [confirmReset, setConfirmReset] = useState<
+    { user: AnyUser; verification: IdentityVerification; from: 'reset' | 'lift' } | null
+  >(null)
 
   const refresh = useCallback(() => { void onDone() }, [onDone])
 
@@ -418,13 +445,12 @@ export function useAccountSecurity(onDone: () => unknown): {
         description="Their current password stops working and they are signed out on every device. You get a temporary password to give them. When they sign in with it we also email them a code, so the temporary password alone is not enough; then they set their own. They are emailed that it was reset, without the password."
         confirmLabel="Reset Password"
         cancelLabel="Cancel"
-        onCancel={() => setResetUser(null)}
+        onCancel={() => { if (!confirmReset) setResetUser(null) }}
         onConfirm={() => {
           setVerifyTried(true)
           const user = resetUser
           if (!user || !verified) return
-          setResetUser(null)
-          void runReset(user, verified)
+          setConfirmReset({ user, verification: verified, from: 'reset' })
         }}
       >
         {resetUser && (
@@ -442,13 +468,15 @@ export function useAccountSecurity(onDone: () => unknown): {
         ].filter(Boolean).join('\n\n') : undefined}
         confirmLabel="Lift Lock"
         cancelLabel="Cancel"
-        onCancel={() => setLiftUser(null)}
+        onCancel={() => { if (!confirmReset) setLiftUser(null) }}
         onConfirm={() => {
           const user = liftUser
           if (!user) return
           if (liftReset) {
             setVerifyTried(true)
             if (!verified) return
+            setConfirmReset({ user, verification: verified, from: 'lift' })
+            return
           }
           setLiftUser(null)
           void runLift(user, liftReset, liftReset ? verified : null)
@@ -476,6 +504,33 @@ export function useAccountSecurity(onDone: () => unknown): {
           </>
         )}
       </ReusableModal>
+      <ReusableModal
+        open={!!confirmReset}
+        zClassName="z-[95]"
+        title={confirmReset ? `Reset ${nameOf(confirmReset.user)}'s password now?` : ''}
+        description={confirmReset ? [
+          verificationText(confirmReset.user, confirmReset.verification),
+          confirmReset.from === 'lift'
+            ? 'The lock is lifted and their current password stops working right away. This cannot be undone.'
+            : 'Their current password stops working right away and they are signed out on every device. This cannot be undone.',
+          'The temporary password is shown only once, on the next screen, so be ready to give it to them.',
+        ].join('\n\n') : undefined}
+        confirmLabel="Yes, Reset"
+        cancelLabel="Go Back"
+        onCancel={() => setConfirmReset(null)}
+        onConfirm={() => {
+          const c = confirmReset
+          if (!c) return
+          setConfirmReset(null)
+          if (c.from === 'lift') {
+            setLiftUser(null)
+            void runLift(c.user, true, c.verification)
+          } else {
+            setResetUser(null)
+            void runReset(c.user, c.verification)
+          }
+        }}
+      />
       <LockModal user={lockUser} onClose={() => setLockUser(null)} onDone={refresh} />
       <TemporaryPasswordModal
         result={shown?.result ?? null}
