@@ -174,12 +174,19 @@ export default function ChangePasswordPage() {
 
                   <div className="flex flex-col gap-0.5">
                     <h1 className="ff-sc text-white text-[1.05rem] sm:text-[1.25rem] tracking-[0.12em] uppercase leading-tight">
-                      One Time Change Password
+                      Set a New Password
                     </h1>
+                    {/* Says why: an IT Administrator reset, or a new account's first sign-in. */}
                     <p className="font-spartan text-white/35 text-[0.73rem] sm:text-[0.78rem] leading-relaxed">
-                      Welcome,{' '}
-                      <span className="text-[#4df9ed]/70">{user.first_name ?? user.email}</span>.
-                      {' '}A new password is required to continue.
+                      {user.must_change_reason === 'it_reset' ? (
+                        <>Your password was reset by the IT Administrator. Set your own password to continue.</>
+                      ) : (
+                        <>
+                          Welcome,{' '}
+                          <span className="text-[#4df9ed]/70">{user.first_name ?? user.email}</span>.
+                          {' '}Set your own password to continue.
+                        </>
+                      )}
                     </p>
                   </div>
                 </motion.div>
