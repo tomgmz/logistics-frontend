@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeftRight, Ban, Clock, Mail, RotateCcw, ShieldAlert, UserPlus, UserX, XCircle } from 'lucide-react'
 import ItAdminTransitionModal from '@/components/admin/ItAdminTransitionModal'
-import RevokeItAdminModal from '@/components/admin/RevokeItAdminModal'
-import ReusableModal, { RemarksModal } from '@/components/layout/ReusableModal'
+import PasswordConfirmModal, { type PasswordConfirmReason } from '@/components/admin/PasswordConfirmModal'
 import { itAdminService, type ITAdminHandoverStatus } from '@/lib/services/admin/user-management.service'
-import { extractApiError } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 
@@ -22,11 +20,15 @@ function daysBetween(fromMs: number, iso: string) {
   return Math.ceil((new Date(iso).getTime() - fromMs) / 86_400_000)
 }
 
+/** One handover step, confirmed with the caller's own password (2026-12-03). */
 interface PendingStep {
   title:        string
   description:  string
   confirmLabel: string
-  run:          () => Promise<unknown>
+  busyLabel:    string
+  tone?:        'danger' | 'primary'
+  reason?:      PasswordConfirmReason
+  run:          (password: string, reason: string) => Promise<unknown>
   success:      string
 }
 
@@ -62,6 +64,9 @@ const BTN =
  * Administrator at once and makes the General Manager the stand-in, for a
  * dismissal or a stolen account. While no new IT Administrator has confirmed,
  * **Activate** brings the same account back.
+ *
+ * Every step asks for the person's own password first (2026-12-03, user: not
+ * just Deactivate), in one PasswordConfirmModal.
  */
 
 function ago(iso: string | null) {
@@ -80,10 +85,7 @@ function personName(p: { first_name: string | null; last_name: string | null; em
 export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolean }) {
   const [status,  setStatus]  = useState<ITAdminHandoverStatus | null>(null)
   const [form,    setForm]    = useState<'start' | 'add' | 'seat' | null>(null)
-  const [takeover, setTakeover] = useState(false)
-  const [revokeName, setRevokeName] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingStep | null>(null)
-  const [busy,    setBusy]    = useState(false)
 
   // A failed read says so instead of leaving the dashboard silently without the
   // panel (it hid a 403 on 2026-11-27).
@@ -98,20 +100,6 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
   // Live: the successor confirming shows at once.
   useLiveTable(['live:users'], load)
 
-  async function runStep(step: PendingStep) {
-    setPending(null)
-    setBusy(true)
-    try {
-      await step.run()
-      appToast.success(step.success)
-      load()
-    } catch (err) {
-      appToast.error(extractApiError(err).message || 'Something went wrong.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   if (!status) {
     return failed ? (
       <p role="alert" className="rounded-[10px] border border-[#f62626]/40 bg-[#f62626]/[0.07] px-4 py-3 text-[13px] text-[#f62626]">
@@ -121,6 +109,35 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
   }
   const h = status.handover
   const waitDays = status.emergency_wait_days ?? 3
+
+  const takeoverStep: PendingStep = {
+    title:        'Take over the IT Administrator role?',
+    description:  `Use this only when the IT Administrator cannot be reached. They are emailed and notified now and have ${waitDays} days to cancel. If they don't, you get the IT Administrator pages, can add the new IT Administrator, and their account is closed. The Company Administrators are told.`,
+    confirmLabel: 'Take Over',
+    busyLabel:    'Requesting…',
+    tone:         'danger',
+    reason: {
+      label:       'Reason',
+      placeholder: 'e.g. No reply by phone or email since Nov 20; not reporting to the office.',
+      tooShort:    'Give a reason of at least 10 characters. It goes on the audit record and in the email.',
+    },
+    run:     (password, reason) => itAdminService.startTakeover(reason, password),
+    success: `Takeover requested. The IT Administrator was emailed and has ${waitDays} days to cancel.`,
+  }
+  const revokeStep = (name: string): PendingStep => ({
+    title:        `Deactivate ${name} now?`,
+    description:  'For a dismissal or a suspected stolen account. They are signed out everywhere at once and can no longer sign in. You get the IT Administrator pages until the new IT Administrator sets their password. They are emailed, and every Company Administrator is told. You can activate them until a new IT Administrator confirms.',
+    confirmLabel: 'Deactivate',
+    busyLabel:    'Deactivating…',
+    tone:         'danger',
+    reason: {
+      label:       'Reason',
+      placeholder: 'e.g. Employment ended today; account access must stop now.',
+      tooShort:    'Give a reason of at least 10 characters. It goes on the audit record and in their email.',
+    },
+    run:     (password, reason) => itAdminService.revokeNow(reason, password),
+    success: 'IT Administrator deactivated. You now stand in as IT Administrator.',
+  })
 
   const modals = (
     <>
@@ -132,47 +149,21 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
         onClose={() => setForm(null)}
         onDone={load}
       />
-      <ReusableModal
+      <PasswordConfirmModal
         open={!!pending}
         title={pending?.title ?? ''}
-        description={pending?.description}
+        description={pending?.description ?? ''}
         confirmLabel={pending?.confirmLabel ?? 'Confirm'}
-        cancelLabel="Back"
-        onCancel={() => setPending(null)}
-        onConfirm={() => { if (pending) void runStep(pending) }}
-      />
-      <RevokeItAdminModal
-        open={revokeName !== null}
-        itAdminName={revokeName ?? 'the IT Administrator'}
-        onClose={() => setRevokeName(null)}
+        busyLabel={pending?.busyLabel ?? 'Working…'}
+        tone={pending?.tone}
+        reason={pending?.reason}
+        run={(password, reason) => pending ? pending.run(password, reason) : Promise.resolve()}
+        onClose={() => setPending(null)}
         onDone={() => {
-          appToast.success('IT Administrator deactivated. You now stand in as IT Administrator.')
+          if (pending) appToast.success(pending.success)
           load()
         }}
       />
-      {takeover && (
-        <RemarksModal
-          open
-          tone="danger"
-          title="Take over the IT Administrator role?"
-          description={`Use this only when the IT Administrator cannot be reached. They are emailed and notified now and have ${waitDays} days to cancel. If they don't, you get the IT Administrator pages, can add the new IT Administrator, and their account is closed. The Company Administrators are told.`}
-          remarksLabel="Reason"
-          remarksPlaceholder="e.g. No reply by phone or email since Nov 20; not reporting to the office."
-          minRemarks={10}
-          minRemarksMessage="Give a reason of at least 10 characters. It goes on the audit record and in the email."
-          confirmLabel="Take Over"
-          busy={busy}
-          onCancel={() => setTakeover(false)}
-          onConfirm={(reason) => {
-            setTakeover(false)
-            void runStep({
-              title: '', description: '', confirmLabel: '',
-              run:     () => itAdminService.startTakeover(reason),
-              success: `Takeover requested. The IT Administrator was emailed and has ${waitDays} days to cancel.`,
-            })
-          }}
-        />
-      )}
     </>
   )
 
@@ -204,17 +195,17 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
           </div>
           {seat ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-              <button type="button" disabled={busy} onClick={() => setTakeover(true)}
+              <button type="button" onClick={() => setPending(takeoverStep)}
                 className={`${BTN} border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10`}>
                 <ShieldAlert size={15} /> Take Over IT Administrator
               </button>
-              <button type="button" disabled={busy} onClick={() => setRevokeName(personName(seat))}
+              <button type="button" onClick={() => setPending(revokeStep(personName(seat)))}
                 className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
                 <Ban size={15} /> Deactivate
               </button>
             </div>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setForm('seat')}
+            <button type="button" onClick={() => setForm('seat')}
               className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
               <UserPlus size={15} /> Add the IT Administrator
             </button>
@@ -268,7 +259,9 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
         title:        'Withdraw the takeover request?',
         description:  'The IT Administrator keeps the role and is told you withdrew it.',
         confirmLabel: 'Withdraw Request',
-        run:          () => itAdminService.cancelHandover(),
+        busyLabel:    'Withdrawing…',
+        tone:         'danger',
+        run:          (password) => itAdminService.cancelHandover(password),
         success:      'Takeover request withdrawn.',
       }
     : {
@@ -279,7 +272,9 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
             ? 'You remain the IT Administrator, and the General Manager is told you answered.'
             : 'You remain the IT Administrator. Your render time stops.',
         confirmLabel: h.emergency ? "I'm Still Here" : 'Cancel Handover',
-        run:          () => itAdminService.cancelHandover(),
+        busyLabel:    'Cancelling…',
+        tone:         h.emergency ? 'primary' : 'danger',
+        run:          (password) => itAdminService.cancelHandover(password),
         success:      'Cancelled. You remain the IT Administrator.',
       })
 
@@ -375,25 +370,28 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           {waiting && isStandinView ? null : s ? (
             <>
-              <button type="button" disabled={busy}
+              <button type="button"
                 onClick={() => setPending({
                   title:        `Resend ${sName}'s sign-in email?`,
                   description:  'A new temporary password is emailed to them (valid 7 days). The old one stops working.',
                   confirmLabel: 'Resend Email',
-                  run:          () => itAdminService.resendSuccessor(),
+                  busyLabel:    'Sending…',
+                  run:          (password) => itAdminService.resendSuccessor(password),
                   success:      `A new sign-in email was sent to ${s.email}.`,
                 })}
                 className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
                 <Mail size={15} /> Resend Sign-in Email
               </button>
-              <button type="button" disabled={busy}
+              <button type="button"
                 onClick={() => setPending({
                   title:        `Replace ${sName}?`,
                   description:  isStandinView
                     ? 'Their account is archived before they confirm, so you can add a different IT Administrator.'
                     : 'Their account is archived before they confirm, so you can add a different replacement. Your render time keeps running.',
                   confirmLabel: 'Replace',
-                  run:          () => itAdminService.replaceSuccessor(),
+                  busyLabel:    'Replacing…',
+                  tone:         'danger',
+                  run:          (password) => itAdminService.replaceSuccessor(password),
                   success:      'Replacement removed. Add a different one when ready.',
                 })}
                 className={`${BTN} border-[#818181] text-[#818181] [@media(hover:hover)]:hover:text-white`}>
@@ -401,25 +399,26 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
               </button>
             </>
           ) : (
-            <button type="button" disabled={busy} onClick={() => setForm('add')}
+            <button type="button" onClick={() => setForm('add')}
               className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
               <UserPlus size={15} /> {isStandinView ? 'Add the New IT Administrator' : 'Add Your Replacement'}
             </button>
           )}
           {isStandinView && !standinActive && (
-            <button type="button" disabled={busy} onClick={() => setRevokeName(outName)}
+            <button type="button" onClick={() => setPending(revokeStep(outName))}
               className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
               <Ban size={15} /> Deactivate
             </button>
           )}
           {revoked && (
-            <button type="button" disabled={busy}
+            <button type="button"
               onClick={() => setPending({
                 title:        `Activate ${outName}?`,
                 description:  (s ? `${sName}'s account is archived first. ` : '') +
                   `${outName} becomes the IT Administrator again and you lose the IT Administrator pages. They sign in with their password as before.`,
                 confirmLabel: 'Activate',
-                run:          () => itAdminService.restoreRevoked(),
+                busyLabel:    'Activating…',
+                run:          (password) => itAdminService.restoreRevoked(password),
                 success:      `${outName} is the IT Administrator again.`,
               })}
               className={`${BTN} border-[#818181] text-[#818181] [@media(hover:hover)]:hover:text-white`}>
@@ -427,7 +426,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
             </button>
           )}
           {(!isStandinView || waiting) && (
-            <button type="button" disabled={busy} onClick={cancel}
+            <button type="button" onClick={cancel}
               className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
               <XCircle size={15} /> {isStandinView ? 'Withdraw Request' : h.emergency ? "I'm Still Here" : 'Cancel Handover'}
             </button>

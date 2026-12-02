@@ -208,25 +208,29 @@ export const itAdminService = {
 
   /** The signed-in IT Admin's (or the General Manager's) place in a handover. */
   handoverStatus: () => get<ITAdminHandoverStatus>(`${B}/it-admins/handover`),
+  // Every handover step below sends the caller's own password (2026-12-03): the
+  // API re-checks it before acting (requirePassword), and never stores it.
   /** Start the 30-day render; with `successor`, also add them now. */
-  startHandover: (p: { reason: string; successor?: ITAdminSuccessorPayload | null }) =>
-    post<unknown>(`${B}/it-admins/handover/start`, p),
+  startHandover: (p: { reason: string; successor?: ITAdminSuccessorPayload | null }, password: string) =>
+    post<unknown>(`${B}/it-admins/handover/start`, { ...p, password }),
   /** Add the replacement later (an account with an emailed temporary password). */
-  addSuccessor: (p: ITAdminSuccessorPayload) => post<AdminUser>(`${B}/it-admins/handover/successor`, p),
+  addSuccessor: (p: ITAdminSuccessorPayload, password: string) =>
+    post<AdminUser>(`${B}/it-admins/handover/successor`, { ...p, password }),
   /** A new temporary password for the replacement, emailed again. */
-  resendSuccessor: () => post<unknown>(`${B}/it-admins/handover/successor/resend`, {}),
+  resendSuccessor: (password: string) => post<unknown>(`${B}/it-admins/handover/successor/resend`, { password }),
   /** Archive the unconfirmed replacement so a different one can be added. */
-  replaceSuccessor: () => del(`${B}/it-admins/handover/successor`),
+  replaceSuccessor: (password: string) => post<unknown>(`${B}/it-admins/handover/successor/replace`, { password }),
   /** Stop the handover before anyone confirmed; the IT Administrator keeps the role. */
-  cancelHandover: () => post<unknown>(`${B}/it-admins/handover/cancel`, {}),
+  cancelHandover: (password: string) => post<unknown>(`${B}/it-admins/handover/cancel`, { password }),
   /** General Manager: ask to take over an IT Administrator who can't be reached (3-day wait they can cancel). */
-  startTakeover: (reason: string) => post<unknown>(`${B}/it-admins/handover/takeover`, { reason }),
-  /** General Manager: revoke the IT Administrator at once, confirmed with their own password (2026-12-01). */
+  startTakeover: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/takeover`, { reason, password }),
+  /** General Manager: revoke the IT Administrator at once (2026-12-01). */
   revokeNow: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/revoke`, { reason, password }),
   /** General Manager: undo a revocation while no new IT Administrator has confirmed. */
-  restoreRevoked: () => post<unknown>(`${B}/it-admins/handover/restore`, {}),
+  restoreRevoked: (password: string) => post<unknown>(`${B}/it-admins/handover/restore`, { password }),
   /** General Manager: no IT Administrator on record at all, add one. */
-  addToEmptySeat: (p: ITAdminSuccessorPayload) => post<AdminUser>(`${B}/it-admins/handover/empty-seat`, p),
+  addToEmptySeat: (p: ITAdminSuccessorPayload, password: string) =>
+    post<AdminUser>(`${B}/it-admins/handover/empty-seat`, { ...p, password }),
 }
 
 export interface StandinCandidate {

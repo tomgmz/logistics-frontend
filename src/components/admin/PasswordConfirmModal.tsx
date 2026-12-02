@@ -5,35 +5,55 @@ import { Eye, EyeOff } from 'lucide-react'
 import ReusableModal, { BodyPortal } from '@/components/layout/ReusableModal'
 import { FieldError, errorBorder } from '@/components/ui/FieldError'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
-import { itAdminService } from '@/lib/services/admin/user-management.service'
 import { extractApiError } from '@/lib/api-error'
 
 /**
- * The General Manager deactivates the IT Administrator at once (2026-12-01): for a
- * dismissal or a suspected compromised account, where the emergency takeover's
- * waiting period would leave them in. A reason (audit record + their email)
- * and the General Manager's own password, so a stolen session alone can't do it
- * (Google / Microsoft / GitHub ask for the password again before a sensitive
- * admin action).
+ * Confirm a high-risk step with your own password (and a reason, when the step
+ * needs one for the record). Every IT Administrator handover step uses it, for
+ * the IT Administrator and the General Manager alike (2026-12-03; first built
+ * for Deactivate, 2026-12-01): Google, Microsoft and GitHub ask for the password
+ * again before a sensitive admin action, so a stolen or unattended session
+ * alone can't do it. The API checks it again (requirePassword).
  */
 
 const SC = "var(--font-alegreya-sc), 'Alegreya Sans SC', sans-serif"
 const FIELD =
   'w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white/85 outline-none ' +
-  'placeholder:text-white/30 transition-colors focus:border-red-400/50 disabled:opacity-50'
+  'placeholder:text-white/30 transition-colors focus:border-[#4df9ed]/50 disabled:opacity-50'
+
+const TONE = {
+  danger:  'border-[#f62626]/35 bg-[#f62626]/15 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/25',
+  primary: 'border-[#4df9ed]/35 bg-[#4df9ed]/15 text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/25',
+} as const
 
 function codeOf(err: unknown): string | undefined {
   const data = (err as { response?: { data?: { code?: unknown } } })?.response?.data
   return typeof data?.code === 'string' ? data.code : undefined
 }
 
-export default function RevokeItAdminModal({
-  open, itAdminName, onClose, onDone,
+export interface PasswordConfirmReason {
+  label:       string
+  placeholder: string
+  /** Shown under the box when it is shorter than 10 characters. */
+  tooShort:    string
+}
+
+export default function PasswordConfirmModal({
+  open, title, description, confirmLabel, busyLabel, tone = 'primary', reason: reasonField,
+  run, onClose, onDone,
 }: {
-  open:        boolean
-  itAdminName: string
-  onClose:     () => void
-  onDone:      () => void
+  open:         boolean
+  title:        string
+  description:  string
+  confirmLabel: string
+  busyLabel:    string
+  tone?:        keyof typeof TONE
+  /** Ask for a reason too (10+ characters, for the audit record). */
+  reason?:      PasswordConfirmReason
+  /** Does the step; throws the API error on refusal. */
+  run:          (password: string, reason: string) => Promise<unknown>
+  onClose:      () => void
+  onDone:       () => void
 }) {
   const [reason,   setReason]   = useState('')
   const [password, setPassword] = useState('')
@@ -46,9 +66,7 @@ export default function RevokeItAdminModal({
 
   useBodyScrollLock(open)
 
-  const reasonError = tried && reason.trim().length < 10
-    ? 'Give a reason of at least 10 characters. It goes on the audit record and in their email.'
-    : undefined
+  const reasonError = reasonField && tried && reason.trim().length < 10 ? reasonField.tooShort : undefined
   const passwordError = pwError ?? (tried && !password ? 'Enter your password.' : undefined)
 
   function reset() {
@@ -70,16 +88,17 @@ export default function RevokeItAdminModal({
 
   async function submit() {
     setTried(true); setPwError(null); setBoxError(null)
-    if (reason.trim().length < 10 || !password) return
+    if ((reasonField && reason.trim().length < 10) || !password) return
     setBusy(true)
     try {
-      await itAdminService.revokeNow(reason.trim(), password)
+      await run(password, reason.trim())
       reset(); onDone(); onClose()
     } catch (err) {
       // The password is wiped either way: never left sitting in the form.
       setPassword('')
-      if (codeOf(err) === 'WRONG_PASSWORD') setPwError('That password is not correct.')
-      else setBoxError(extractApiError(err).message || 'Could not deactivate the IT Administrator. Try again.')
+      const code = codeOf(err)
+      if (code === 'WRONG_PASSWORD' || code === 'PASSWORD_REQUIRED') setPwError(extractApiError(err).message || 'That password is not correct.')
+      else setBoxError(extractApiError(err).message || 'Something went wrong. Try again.')
     } finally {
       setBusy(false)
     }
@@ -89,46 +108,45 @@ export default function RevokeItAdminModal({
   return (
     <>
       <BodyPortal>
-        <div role="dialog" aria-modal="true" aria-labelledby="revoke-it-title"
+        <div role="dialog" aria-modal="true" aria-labelledby="pw-confirm-title"
           onClick={close}
-          className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
+          className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center sm:p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}>
           <div onClick={(e) => e.stopPropagation()}
             className="relative flex max-h-[90dvh] w-full max-w-full flex-col overflow-hidden rounded-t-[18px] sm:max-w-[480px] sm:rounded-[20px]"
             style={{ backgroundColor: '#424242' }}>
             <div className="shrink-0 px-5 pt-4 sm:px-7 sm:pt-5">
-              <h2 id="revoke-it-title" className="m-0 break-words text-white"
+              <h2 id="pw-confirm-title" className="m-0 break-words text-white"
                 style={{ fontFamily: SC, fontWeight: 700, fontSize: 'clamp(15px, 3.5vw, 20px)', lineHeight: 1.25 }}>
-                Deactivate {itAdminName} now?
+                {title}
               </h2>
             </div>
 
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 pb-3 pt-3 sm:px-7">
               <p className="m-0 break-words text-white/75" style={{ fontFamily: SC, fontSize: 'clamp(12px, 2.8vw, 15px)', lineHeight: 1.55 }}>
-                For a dismissal or a suspected stolen account. They are signed out everywhere at once, can no longer
-                sign in. You get the IT Administrator pages until the new IT
-                Administrator sets their password. They are emailed, and every Company Administrator is told. You can
-                activate them until a new IT Administrator confirms.
+                {description}
               </p>
 
-              <div className="space-y-1">
-                <label htmlFor="revoke-reason" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
-                  Reason <span className="text-red-400">*</span>
-                </label>
-                <textarea id="revoke-reason" rows={3} value={reason} disabled={busy}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g. Employment ended today; account access must stop now."
-                  aria-invalid={!!reasonError}
-                  className={`${FIELD} resize-none ${errorBorder(reasonError)}`} />
-                <FieldError>{reasonError}</FieldError>
-              </div>
+              {reasonField && (
+                <div className="space-y-1">
+                  <label htmlFor="pw-confirm-reason" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
+                    {reasonField.label} <span className="text-red-400">*</span>
+                  </label>
+                  <textarea id="pw-confirm-reason" rows={3} value={reason} disabled={busy}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder={reasonField.placeholder}
+                    aria-invalid={!!reasonError}
+                    className={`${FIELD} resize-none ${errorBorder(reasonError)}`} />
+                  <FieldError>{reasonError}</FieldError>
+                </div>
+              )}
 
               <div className="space-y-1">
-                <label htmlFor="revoke-password" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
+                <label htmlFor="pw-confirm-password" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
                   Your password <span className="text-red-400">*</span>
                 </label>
                 <div className="relative">
-                  <input id="revoke-password" type={show ? 'text' : 'password'} value={password} disabled={busy}
+                  <input id="pw-confirm-password" type={show ? 'text' : 'password'} value={password} disabled={busy}
                     autoComplete="current-password"
                     onChange={(e) => { setPassword(e.target.value); setPwError(null) }}
                     onKeyDown={(e) => { if (e.key === 'Enter') void submit() }}
@@ -157,9 +175,9 @@ export default function RevokeItAdminModal({
                 Back
               </button>
               <button type="button" disabled={busy} onClick={() => void submit()}
-                className="flex h-[44px] w-full items-center justify-center rounded-[8px] border border-[#f62626]/35 bg-[#f62626]/15 text-[#f62626] transition-colors disabled:opacity-40 sm:h-[40px] sm:w-auto sm:px-5 [@media(hover:hover)]:hover:bg-[#f62626]/25"
+                className={`flex h-[44px] w-full items-center justify-center rounded-[8px] border transition-colors disabled:opacity-40 sm:h-[40px] sm:w-auto sm:px-5 ${TONE[tone]}`}
                 style={{ fontFamily: SC, fontSize: 'clamp(13px, 2.5vw, 15px)' }}>
-                {busy ? 'Deactivating…' : 'Deactivate'}
+                {busy ? busyLabel : confirmLabel}
               </button>
             </div>
           </div>
@@ -169,7 +187,7 @@ export default function RevokeItAdminModal({
         open={askDiscard}
         zClassName="z-[95]"
         title="Discard what you typed?"
-        description="Nothing has been deactivated. If you close now, the reason is lost."
+        description="Nothing has been done yet. If you close now, what you typed is lost."
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         onConfirm={() => { reset(); onClose() }}

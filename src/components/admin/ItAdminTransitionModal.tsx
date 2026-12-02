@@ -1,15 +1,13 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Loader2, ShieldAlert, X } from 'lucide-react'
-import ReusableModal, { RemarksModal } from '@/components/layout/ReusableModal'
+import { ShieldAlert, X } from 'lucide-react'
+import PasswordConfirmModal from '@/components/admin/PasswordConfirmModal'
 import { itAdminService } from '@/lib/services/admin/user-management.service'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
-import { useAuthStore } from '@/lib/store/auth.store'
 import { validateForm } from '@/lib/validation/user-management.validation'
-import { extractApiError } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import PhoneInputRow, { attachCountryCode } from '@/components/ui/PhoneInputRow'
 import { blockPaste, confirmEmailError } from '@/lib/validation/fields'
@@ -25,8 +23,8 @@ import { blockPaste, confirmEmailError } from '@/lib/validation/fields'
  * the outgoing account is archived, when they sign in and set their own. Until
  * then the person filling this in stays the IT Administrator, even past 30 days.
  *
- * Every submit goes through a confirm pop-up first; starting also asks for a
- * reason that goes on the audit record.
+ * Every submit goes through a confirm pop-up that asks for the person's own
+ * password (2026-12-03); starting also asks for a reason for the audit record.
  */
 
 interface FormState {
@@ -83,30 +81,30 @@ export default function ItAdminTransitionModal({
   /** The General Manager adding the new IT Administrator (2026-11-27): their wording. */
   forGm?:      boolean
 }) {
-  const me = useAuthStore((s) => s.user)
   const [form,       setForm]       = useState<FormState>(EMPTY)
   const [errors,     setErrors]     = useState<Record<string, string>>({})
-  const [apiError,   setApiError]   = useState('')
   const [confirming, setConfirming] = useState(false)
-  const [busy,       setBusy]       = useState(false)
   // Start mode only: the replacement is already known, so add them now.
   const [withSuccessor, setWithSuccessor] = useState(false)
   const needsSuccessor = mode !== 'start' || withSuccessor
   // Closing with anything typed asks first (user 2026-11-27); the steps below
   // already ask before they save.
   const guard = useFormGuard(open && (withSuccessor || Object.values(form).some((v) => !!String(v).trim())))
-  const requestClose = () => { if (!busy) guard.requestClose(onClose) }
+  const requestClose = () => guard.requestClose(onClose)
 
   useBodyScrollLock(open || confirming)
 
-  useEffect(() => {
-    if (!open) { setForm(EMPTY); setErrors({}); setApiError(''); setConfirming(false); setBusy(false); setWithSuccessor(false) }
-  }, [open])
+  // Closing clears the form (state adjusted during render when `open` changes,
+  // React's pattern for resetting state on a prop change).
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (!open) { setForm(EMPTY); setErrors({}); setConfirming(false); setWithSuccessor(false) }
+  }
 
   const set = (key: keyof FormState, value: string) => {
     setForm((f) => ({ ...f, [key]: value }))
     setErrors((e) => ({ ...e, [key]: '' }))
-    setApiError('')
   }
 
   // Blank optionals are omitted rather than sent as null: the API's schema treats
@@ -134,40 +132,25 @@ export default function ItAdminTransitionModal({
     setConfirming(true)
   }
 
-  const submit = async (reason?: string) => {
-    if (mode === 'start' && (reason ?? '').trim().length < 10) {
-      appToast.error('Give a reason of at least 10 characters. It goes on the audit record.')
-      return
-    }
-    setBusy(true); setApiError('')
-    try {
-      await appToast.promise(
-        mode === 'start'
-          ? itAdminService.startHandover({ reason: reason!.trim(), successor: needsSuccessor ? payload() : null })
-          : mode === 'seat' ? itAdminService.addToEmptySeat(payload())
-          : itAdminService.addSuccessor(payload()),
-        {
-          loading: mode === 'start' ? 'Starting the handover…' : forGm ? 'Adding the new IT Administrator…' : 'Adding your replacement…',
-          success: mode === 'start' ? 'Handover started. Your render time has begun.' : forGm ? 'New IT Administrator added.' : 'Replacement added.',
-          error:   (e) => extractApiError(e).message || 'Something went wrong.',
-        },
-        { action: 'it-admin-handover', entityId: me?.user_id },
+  /** Runs inside the password pop-up: a refusal (wrong password, a rule) shows there. */
+  const submit = async (password: string, reason: string) => {
+    await (mode === 'start'
+      ? itAdminService.startHandover({ reason, successor: needsSuccessor ? payload() : null }, password)
+      : mode === 'seat' ? itAdminService.addToEmptySeat(payload(), password)
+      : itAdminService.addSuccessor(payload(), password))
+  }
+
+  const done = async () => {
+    appToast.success(mode === 'start' ? 'Handover started. Your render time has begun.' : forGm ? 'New IT Administrator added.' : 'Replacement added.')
+    if (needsSuccessor) {
+      // Said separately: the replacement must act on this, and it is what ends the handover.
+      appToast.info(
+        `${payload().email} was emailed a temporary password. The handover ends when they sign in and set their own.`,
       )
-      setConfirming(false)
-      await onDone()
-      onClose()
-      if (needsSuccessor) {
-        // Said separately: the replacement must act on this, and it is what ends the handover.
-        appToast.info(
-          `${payload().email} was emailed a temporary password. The handover ends when they sign in and set their own.`,
-        )
-      }
-    } catch (err) {
-      setConfirming(false)
-      setApiError(extractApiError(err).message || 'Something went wrong.')
-    } finally {
-      setBusy(false)
     }
+    setConfirming(false)
+    await onDone()
+    onClose()
   }
 
   const successorName = `${form.first_name.trim()} ${form.last_name.trim()}`.trim()
@@ -282,11 +265,6 @@ export default function ItAdminTransitionModal({
                 </div>
                 )}
 
-                {apiError && (
-                  <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[13px] text-red-300">
-                    {apiError}
-                  </p>
-                )}
               </div>
 
               {/* Footer */}
@@ -299,10 +277,8 @@ export default function ItAdminTransitionModal({
                 </button>
                 <button
                   onClick={handleReview}
-                  disabled={busy}
                   className="flex items-center gap-2 rounded-xl bg-[#4df9ed] px-5 py-2 text-sm font-semibold text-[#0a0a0a] transition hover:bg-[#7bfbf5] active:scale-95 disabled:opacity-40"
                 >
-                  {busy && <Loader2 size={14} className="animate-spin" />}
                   Continue
                 </button>
               </div>
@@ -311,38 +287,30 @@ export default function ItAdminTransitionModal({
         )}
       </AnimatePresence>
 
-      {/* Confirm first. Starting asks for a reason for the record. */}
-      <RemarksModal
-        open={confirming && mode === 'start'}
-        minRemarks={10}
-        minRemarksMessage="Give a reason of at least 10 characters. It goes on the audit record."
-        title="Start the handover?"
-        description={
-          `Your ${renderDays}-day render time starts now. ` +
-          (needsSuccessor
-            ? `${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password; when they sign in and set their own, your account is archived.`
-            : 'Add your replacement when you have one; you stay the IT Administrator until they sign in and set their password.')
-        }
-        remarksLabel="Reason for the handover"
-        remarksPlaceholder="e.g. Resignation effective 30 November."
-        confirmLabel="Start Handover"
-        cancelLabel="Back"
-        busy={busy}
-        disableBackdropClose
-        onConfirm={(reason) => void submit(reason)}
-        onCancel={() => setConfirming(false)}
-      />
-      <ReusableModal
-        open={confirming && mode !== 'start'}
-        title={forGm ? `Add ${successorName || 'this person'} as the new IT Administrator?` : `Add ${successorName || 'this person'} as your replacement?`}
-        description={forGm
-          ? `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends.`
-          : `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends and your account is archived.`}
-        confirmLabel={busy ? 'Adding…' : 'Add Replacement'}
-        cancelLabel="Back"
-        disableBackdropClose
-        onConfirm={() => void submit()}
-        onCancel={() => setConfirming(false)}
+      {/* Confirm with your own password first. Starting also asks for a reason for the record. */}
+      <PasswordConfirmModal
+        open={confirming}
+        title={mode === 'start' ? 'Start the handover?'
+          : forGm ? `Add ${successorName || 'this person'} as the new IT Administrator?`
+          : `Add ${successorName || 'this person'} as your replacement?`}
+        description={mode === 'start'
+          ? `Your ${renderDays}-day render time starts now. ` +
+            (needsSuccessor
+              ? `${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password; when they sign in and set their own, your account is archived.`
+              : 'Add your replacement when you have one; you stay the IT Administrator until they sign in and set their password.')
+          : forGm
+            ? `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends.`
+            : `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends and your account is archived.`}
+        reason={mode === 'start' ? {
+          label:       'Reason for the handover',
+          placeholder: 'e.g. Resignation effective 30 November.',
+          tooShort:    'Give a reason of at least 10 characters. It goes on the audit record.',
+        } : undefined}
+        confirmLabel={mode === 'start' ? 'Start Handover' : forGm ? 'Add IT Administrator' : 'Add Replacement'}
+        busyLabel={mode === 'start' ? 'Starting…' : 'Adding…'}
+        run={submit}
+        onClose={() => setConfirming(false)}
+        onDone={() => void done()}
       />
       {guard.modal}
     </>
