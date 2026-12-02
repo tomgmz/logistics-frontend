@@ -154,9 +154,17 @@ export default function UploadDocumentModal({
   /** A type is picked for you only when the target has just one. */
   const defaultType = (t: UploadTarget): StaffDocumentType | '' => (TYPES_FOR[t].length === 1 ? TYPES_FOR[t][0] : '')
 
-  // Fresh form every time it opens.
-  useEffect(() => {
-    if (!open) return
+  // Fresh form every time it opens, and only then. The callers build
+  // initialBooking inline, so a new object arrives on every re-render of the
+  // page behind (live updates); resetting on that wiped the type, drop-off,
+  // files and notes the user had just chosen while the pop-up was open.
+  const [wasOpen, setWasOpen] = useState(false)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) resetForm()
+  }
+
+  function resetForm() {
     const t: UploadTarget | null = vehicleOnly ? 'vehicle' : initialTarget
     setTarget(t)
     setAskedTarget(t === null)
@@ -173,7 +181,7 @@ export default function UploadDocumentModal({
     setNotes('')
     setFiles([])
     setShowErrors(false)
-  }, [open, initialTarget, initialBooking, initialTruck, initialDocType, initialDestinationId, initialTripId, vehicleOnly])
+  }
 
   function chooseTarget(t: UploadTarget) {
     setTarget(t)
