@@ -34,7 +34,7 @@ export default function PendingEditPanel({ booking }: { booking: BookingWithRela
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-white">Waiting for approval</h3>
           <span className="text-[11px]" style={{ color: MUTED }}>
-            You can still change any detail until it is approved. After that, ask our team through the help assistant.
+            You can still change any detail until it is approved. Once approved, it is final and can no longer be changed.
           </span>
         </div>
       </div>

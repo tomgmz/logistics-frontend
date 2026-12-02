@@ -87,7 +87,10 @@ test.afterAll(async () => {
     const admin = await apiAs(ADMIN)
     const st = await statusOf(admin)
     if (['pending', 'approved', 'assigned'].includes(st)) {
-      const r = await admin.tryCall('PATCH', `booking/${bookingId}/status`, { status: 'cancelled', rejection_reason: 'Automated test stopped early (proof upload spec).' })
+      // A decision carries the version the caller saw (409 without it on a pending booking).
+      const now = await admin.get(`booking/${bookingId}`)
+      const expected_version = (now.booking ?? now).review_version
+      const r = await admin.tryCall('PATCH', `booking/${bookingId}/status`, { status: 'cancelled', rejection_reason: 'Automated test stopped early (proof upload spec).', expected_version })
       console.log(`[proof-upload] cancelled the unfinished booking: ${r.status}`)
     }
     await admin.dispose()

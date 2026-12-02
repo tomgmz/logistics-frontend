@@ -48,7 +48,7 @@ function ResubmitLoader({ onLoaded, onLoading }: {
   const key          = editKey ?? params.get('resubmit')
   const resolved     = useResolvedBookingKey(key, mode, false)
   const refusal      = mode === 'edit'
-    ? 'This booking has already been reviewed, so it can no longer be edited. Open a support ticket to ask for a change.'
+    ? 'This booking has already been reviewed and can no longer be changed.'
     : 'This booking can no longer be edited and resubmitted.'
   const id           = resolved ?? null
   const loadedId     = useBookingStore((s) => s.resubmit?.bookingId ?? null)

@@ -1,7 +1,7 @@
 'use client'
 
 import TableEmptyState from '@/components/ui/TableEmptyState'
-import { Package as EmptyBookingsIcon, Truck } from 'lucide-react'
+import { Package as EmptyBookingsIcon, PencilLine, Truck } from 'lucide-react'
 
 import { PanelReadyGate, PanelSectionFlag, PanelSpinner } from '@/components/ui/PanelReady'
 import Pagination from '@/components/ui/Pagination'
@@ -10,6 +10,7 @@ import { TableCard } from '@/components/ui/untitled/table-card'
 import { TabsMinimal } from '@/components/ui/untitled/tabs'
 import type { DateRange } from '@/components/ui/untitled/date-range-picker'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { isAxiosError } from 'axios'
 import { useSearchParams } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
@@ -182,6 +183,9 @@ type DetailWithExtra = BookingDetail & {
   late_start_for?:    string | null
   client_issue_reported_at?: string | null
   client_issue_resolved_at?: string | null
+  // Goes up when the client changes the booking or it is decided; Approve and
+  // Reject send the one this screen shows (409 when it moved).
+  review_version?: number | null
 }
 
 type CargoItem = NonNullable<BookingDetail['booking_cargo_items']>[number]
@@ -1162,6 +1166,8 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   const selectedIdRef = useRef<string | null>(null)
   selectedIdRef.current = selectedId
   const [detail, setDetail]               = useState<BookingDetail | null>(null)
+  // review_version when this booking was opened (see changedSinceOpened).
+  const [openedVersion, setOpenedVersion] = useState<number | null>(null)
   /** The side panel's scroll area, for the next-card arrow. */
   const panelScrollRef = useRef<HTMLDivElement>(null)
   const [detailLoading, setDetailLoading] = useState(false)
@@ -1642,6 +1648,9 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
 
       const d = bookingResp.value as BookingDetail
       setDetail(d)
+      // The version first seen: a later in-place reload with a higher one while
+      // still pending means the client changed it under this approver.
+      setOpenedVersion((d as DetailWithExtra).review_version ?? null)
 
       if (assignmentResp.status === 'fulfilled') {
         restoreAssignment(d, assignmentResp.value)
@@ -1809,17 +1818,32 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
     }
   }
 
+  /**
+   * A decision failed. When the server refused it because the booking moved
+   * (409: the client changed it after this screen loaded it, or someone else
+   * decided first), show the booking as it now stands so the approver decides
+   * on what is really there.
+   */
+  const afterDecisionError = (e: unknown, action: string) => {
+    appToast.error(getApiErrorMessage(e, 'Request failed. Please try again.'), { action, entityId: selectedId ?? undefined })
+    if (selectedId && isAxiosError(e) && e.response?.status === 409) {
+      void refreshDetail(selectedId)
+      void loadPage(true)
+    }
+  }
+
   const handleApprove = async (remarks: string) => {
     if (!selectedId || !detail) return
     setApproveModalOpen(false)
     setPendingStatus(true)
     try {
-      await bookingService.updateBookingStatusAdmin(selectedId, 'approved', undefined, remarks)
-      setDetail({ ...detail, status: 'approved' })
+      await bookingService.updateBookingStatusAdmin(selectedId, 'approved', undefined, remarks, d?.review_version)
       mergeListRow(selectedId, { status: 'approved' })
+      // Re-read: the decision moved the booking's version on the server.
+      await refreshDetail(selectedId)
       appToast.success('Booking approved.', { action: 'booking-status', entityId: selectedId })
     } catch (e) {
-      appToast.error(getApiErrorMessage(e, 'Request failed. Please try again.'), { action: 'booking-status', entityId: selectedId })
+      afterDecisionError(e, 'booking-status')
     } finally {
       setPendingStatus(false)
     }
@@ -1833,12 +1857,12 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
       // The administrator's own decision: their remarks are stored on the
       // booking and sent to the client, and the record shows they made the call
       // (not the GM, who may never have seen it).
-      await bookingService.updateBookingStatusAdmin(selectedId, 'cancelled', remarks)
-      setDetail({ ...detail, status: 'cancelled' })
+      await bookingService.updateBookingStatusAdmin(selectedId, 'cancelled', remarks, undefined, d?.review_version)
       mergeListRow(selectedId, { status: 'cancelled' })
+      await refreshDetail(selectedId)
       appToast.success('Booking rejected.', { action: 'booking-status', entityId: selectedId })
     } catch (e) {
-      appToast.error(getApiErrorMessage(e, 'Request failed. Please try again.'), { action: 'booking-status', entityId: selectedId })
+      afterDecisionError(e, 'booking-status')
     } finally {
       setPendingReject(false)
     }
@@ -1855,13 +1879,16 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
     if (!selectedId) return
     if (decision === 'approved') setPendingStatus(true); else setPendingReject(true)
     try {
+      // The version this screen shows: refused (409) if the client changed the
+      // booking after it loaded.
+      const expected_version = d?.review_version ?? undefined
       await bookingService.gmReview(selectedId, decision === 'approved'
-        ? { gm_status: decision, approval_remarks: remarks }
-        : { gm_status: decision, rejection_reason: remarks })
+        ? { gm_status: decision, approval_remarks: remarks, expected_version }
+        : { gm_status: decision, rejection_reason: remarks, expected_version })
       await refreshAfterAction()
       appToast.success(decision === 'approved' ? 'Approved — sent to the Operations Manager.' : 'Booking rejected.', { action: 'gm-review', entityId: selectedId })
     } catch (e) {
-      appToast.error(getApiErrorMessage(e, 'Request failed. Please try again.'), { action: 'gm-review', entityId: selectedId })
+      afterDecisionError(e, 'gm-review')
     } finally {
       setPendingStatus(false); setPendingReject(false)
     }
@@ -1915,6 +1942,11 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
 
   // Approve/reject is shown to whoever holds the GM authority on a booking that
   // is still awaiting a decision, and to admins on the top-level status control.
+  // The client changed the booking after this approver opened it (the panel
+  // reloaded it in place). Only while it still waits for a decision: a decision
+  // moves the version too, and then there is nothing left to warn about.
+  const changedSinceOpened = !!d && normalizeBookingStatus(d.status) === 'pending' &&
+    openedVersion != null && (d.review_version ?? 0) > openedVersion
   const showStageActions = !!detail && (
     (roleView === 'admin' && normalizeBookingStatus(detail.status) === 'pending') ||
     (actsAsGm && d?.gm_status === 'pending')
@@ -2430,6 +2462,18 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                     <PanelReadyGate key={detail.booking_id} fallback={<PanelSpinner />} className="space-y-[18px]">
                       <PanelSectionFlag loading={showAssignment && routeLoading} />
                       <RecordLockBanner lock={bookingLock} noun="booking" />
+                      {changedSinceOpened && (
+                        <div role="status"
+                          className="flex items-start gap-2.5 rounded-lg border border-amber-400/30 bg-amber-400/[0.08] px-3 py-2.5 text-xs text-amber-200">
+                          <PencilLine size={15} className="mt-0.5 shrink-0" />
+                          <div>
+                            <p className="font-bold">Changed by the client since you opened it.</p>
+                            <p className="text-amber-200/70 mt-0.5">
+                              The details below are the new ones. Check them before you approve or reject.
+                            </p>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Step by step: what's done, what's next and who does it (2026-11-24). */}
                       <BookingProgress

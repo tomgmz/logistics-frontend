@@ -40,6 +40,7 @@ const ACTIONABLE_TYPES = new Set([
   "booking.rejected_gm",
   "booking.rejected_admin",
   "booking.gm_pending",
+  "booking.pending_changed",
   "booking.ops_pending",
   "booking.assigned",
   "booking.fleet_recheck",

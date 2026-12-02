@@ -299,12 +299,16 @@ export const bookingService = {
     rejectionReason?: string,
     // Required by the backend when this call approves a pending booking.
     approvalRemarks?: string,
+    // The booking's review_version as this screen shows it. Required to approve
+    // or reject a pending booking: the server refuses (409) when it moved.
+    expectedVersion?: number | null,
   ) => {
     await initCsrf()
     return patch<unknown>(`/booking/${bookingId}/status`, {
       status,
       ...(rejectionReason?.trim() && { rejection_reason: rejectionReason.trim() }),
       ...(approvalRemarks?.trim() && { approval_remarks: approvalRemarks.trim() }),
+      ...(typeof expectedVersion === 'number' && { expected_version: expectedVersion }),
     })
   },
 
@@ -318,7 +322,8 @@ export const bookingService = {
   // carry remarks, which the client sees in their transaction history.
   gmReview: async (
     bookingId: string,
-    payload: { gm_status: 'approved' | 'rejected'; rejection_reason?: string; approval_remarks?: string },
+    // expected_version: the booking's review_version as the screen shows it.
+    payload: { gm_status: 'approved' | 'rejected'; rejection_reason?: string; approval_remarks?: string; expected_version?: number },
   ) => {
     await initCsrf()
     return patch<unknown>(`/booking/${bookingId}/gm-review`, payload)
