@@ -207,12 +207,25 @@ export interface BookingOption {
  */
 export type DropoffProofState = 'missing' | null
 
+/** A Proof of Delivery / Pickup uploaded for one drop-off or run, with who uploaded it (2026-12-02). */
+export interface ProofDocument {
+  document_id:      string
+  /** A sealed link; open it with FileViewButton. */
+  file_url:         string
+  file_name:        string
+  uploaded_at:      string
+  uploaded_by_name: string | null
+  uploaded_by_role: string | null
+}
+
 export interface DropoffProof {
   destination_id: string
   sequence_order: number
   address:        string
   status:         string
   proof_state:    DropoffProofState
+  /** Newest first. Absent from an older server. */
+  documents?:     ProofDocument[]
 }
 
 /**
@@ -224,6 +237,8 @@ export interface PickupProof {
   trip_number: number
   picked_up:   boolean
   proof_state: DropoffProofState
+  /** Newest first. Absent from an older server. */
+  documents?:  ProofDocument[]
 }
 
 export type PreviewKind = 'image' | 'pdf' | 'other'

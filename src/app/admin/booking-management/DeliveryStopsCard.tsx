@@ -15,9 +15,11 @@
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { FileText } from 'lucide-react'
 
 import { tripService, type Trip } from '@/lib/services/admin/trip.service'
-import type { DropoffProof, PickupProof } from '@/app/types/documents.types'
+import type { DropoffProof, PickupProof, ProofDocument } from '@/app/types/documents.types'
+import { roleLabel } from '@/lib/roles'
 import { cachedFetch } from '@/lib/query/useApiQuery'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { usePanelSection } from '@/components/ui/PanelReady'
@@ -68,6 +70,39 @@ export function ProofRow({ url, at, label }: { url: string; at?: string | null; 
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-bold text-white [@media(hover:hover)]:group-hover:text-[#4DF9ED] transition-colors">{label}</span>
         <span className="block text-xs font-bold" style={{ color: MUTED }}>{when(at)}</span>
+      </span>
+    </FileViewButton>
+  )
+}
+
+const IMAGE_FILE = /\.(jpe?g|png|webp|gif|heic|heif|avif)$/i
+
+/**
+ * A Proof of Delivery / Pickup uploaded by the office for this stop (user
+ * 2026-12-02): opens the file, and says who uploaded it and when, the way fleet
+ * systems list a stop's proof files on the stop itself.
+ */
+function ProofDocumentRow({ doc, label }: { doc: ProofDocument; label: string }) {
+  const by = doc.uploaded_by_name
+    ? `Uploaded by ${doc.uploaded_by_name}${doc.uploaded_by_role ? ` (${roleLabel(doc.uploaded_by_role)})` : ''}`
+    : 'Uploaded'
+  return (
+    <FileViewButton
+      url={doc.file_url}
+      name={doc.file_name}
+      title={`${label}: ${doc.file_name}`}
+      className="w-full flex items-center gap-4 rounded-[8px] bg-[#141414] p-2.5 text-left group"
+    >
+      {IMAGE_FILE.test(doc.file_name) ? (
+        <ProtectedImg src={doc.file_url} alt={label} className="h-[46px] w-[46px] shrink-0 rounded-[4px] object-cover bg-[#d9d9d9]" />
+      ) : (
+        <span className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[4px] bg-[#2a2828]">
+          <FileText size={20} color={MUTED} aria-hidden />
+        </span>
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-bold text-white [@media(hover:hover)]:group-hover:text-[#4DF9ED] transition-colors">{label}</span>
+        <span className="block text-xs font-bold break-words" style={{ color: MUTED }}>{by} · {when(doc.uploaded_at)}</span>
       </span>
     </FileViewButton>
   )
@@ -134,7 +169,8 @@ function MissingProof({ kind = 'dropoff', title, state, onUpload, canUpload }: {
       </div>
     )
   }
-  if (state === null) return <p className="text-xs font-bold text-white/50">No photo; a {w.doc} is on file.</p>
+  // An uploaded proof is shown as its own row (ProofDocumentRow), so nothing
+  // here needs to say one exists.
   return <p className="text-xs font-bold text-white/30">No proof photo on file.</p>
 }
 
@@ -181,18 +217,19 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
   // it (403) just sees "No proof photo on file", as before.
   const wantProof = stops.some((s) => s.status === 'delivered' && !s.proof_photo_url)
     || (trips ?? []).some((t) => t.status === 'completed' || t.status === 'in_transit')
-  const [proof, setProof] = useState<Map<string, DropoffProof['proof_state']> | null>(null)
+  const [proof, setProof] = useState<Map<string, DropoffProof> | null>(null)
   const loadProof = useCallback(() => {
     tripService.getDropoffProof(bookingId)
-      .then((rows) => setProof(new Map((rows ?? []).map((r) => [r.destination_id, r.proof_state]))))
+      .then((rows) => setProof(new Map((rows ?? []).map((r) => [r.destination_id, r]))))
       .catch(() => setProof(new Map()))
   }, [bookingId])
   useEffect(() => { if (wantProof) loadProof() }, [wantProof, loadProof, status])
   useLiveTable(['live:documents', 'live:bookings'], () => { if (wantProof) loadProof() }, { enabled: wantProof, debounceMs: 1000 })
   usePanelSection(wantProof && proof === null)
 
-  // Pickup proof of runs loaded without a photo (2026-12-01). Same 403 fallback.
-  const wantPickupProof = (trips ?? []).some((t) => (t.status === 'completed' || t.status === 'in_transit') && !t.pickup_proof_photo_url)
+  // Pickup proof of loaded runs (2026-12-01): "Proof missing" for one loaded
+  // without a photo, and any Proof of Pickup uploaded for one. Same 403 fallback.
+  const wantPickupProof = (trips ?? []).some((t) => t.status === 'completed' || t.status === 'in_transit')
   const [pickupProof, setPickupProof] = useState<PickupProof[] | null>(null)
   const loadPickupProof = useCallback(() => {
     tripService.getPickupProof(bookingId)
@@ -242,6 +279,10 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
           <ProofRow url={proofUrl} at={proofAt}
             label={multi && proofRun ? `Proof of pick up (trip ${proofRun.trip_number})` : 'Proof of pick up'} />
         )}
+        {(pickupProof ?? []).flatMap((r) => (r.documents ?? []).map((doc) => (
+          <ProofDocumentRow key={doc.document_id} doc={doc}
+            label={multi ? `Proof of Pickup (trip ${r.trip_number})` : 'Proof of Pickup'} />
+        )))}
         {pickupsMissing.map((r) => (
           <MissingProof
             key={r.trip_id}
@@ -259,28 +300,35 @@ export default function DeliveryStopsCard({ bookingId, status, origin, stops, pi
         <p className="text-sm text-white/40">No stops on this booking.</p>
       ) : (
         <ul className="flex flex-col gap-3">
-          {stops.map((s) => (
-            <li key={s.destination_id}>
-              <PointBox
-                address={s.address}
-                bright={s.status === 'delivered'}
-                statuses={DROP_STATUSES}
-                current={s.status}
-              >
-                {s.proof_photo_url && (
-                  <ProofRow url={s.proof_photo_url} at={s.proof_at ?? s.delivered_at} label="Proof of delivery" />
-                )}
-                {/* A later visit can lack a photo even when the bay shows one. */}
-                {(proof?.get(s.destination_id) || (!s.proof_photo_url && s.status === 'delivered')) && (
-                  <MissingProof
-                    state={proof?.get(s.destination_id)}
-                    canUpload={canUploadProof}
-                    onUpload={onUploadProof ? () => onUploadProof(s.destination_id) : undefined}
-                  />
-                )}
-              </PointBox>
-            </li>
-          ))}
+          {stops.map((s) => {
+            const row = proof?.get(s.destination_id)
+            const docs = row?.documents ?? []
+            // A later visit can lack a photo even when the bay shows one.
+            const missing = row?.proof_state === 'missing'
+            const noProofAtAll = !s.proof_photo_url && s.status === 'delivered' && docs.length === 0
+            return (
+              <li key={s.destination_id}>
+                <PointBox
+                  address={s.address}
+                  bright={s.status === 'delivered'}
+                  statuses={DROP_STATUSES}
+                  current={s.status}
+                >
+                  {s.proof_photo_url && (
+                    <ProofRow url={s.proof_photo_url} at={s.proof_at ?? s.delivered_at} label="Proof of delivery" />
+                  )}
+                  {docs.map((doc) => <ProofDocumentRow key={doc.document_id} doc={doc} label="Proof of Delivery" />)}
+                  {(missing || noProofAtAll) && (
+                    <MissingProof
+                      state={row?.proof_state}
+                      canUpload={canUploadProof}
+                      onUpload={onUploadProof ? () => onUploadProof(s.destination_id) : undefined}
+                    />
+                  )}
+                </PointBox>
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

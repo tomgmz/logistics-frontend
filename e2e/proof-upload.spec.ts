@@ -79,8 +79,19 @@ test.beforeAll(async () => {
   await client.dispose()
 })
 
-// Hand the vehicle back in service, as the booking journey does.
+// Hand the vehicle back in service, as the booking journey does. A run that
+// stopped before the delivery started cancels its booking instead, so it does
+// not keep a vehicle and driver reserved for the next run.
 test.afterAll(async () => {
+  if (bookingId && !tripStopId) {
+    const admin = await apiAs(ADMIN)
+    const st = await statusOf(admin)
+    if (['pending', 'approved', 'assigned'].includes(st)) {
+      const r = await admin.tryCall('PATCH', `booking/${bookingId}/status`, { status: 'cancelled', rejection_reason: 'Automated test stopped early (proof upload spec).' })
+      console.log(`[proof-upload] cancelled the unfinished booking: ${r.status}`)
+    }
+    await admin.dispose()
+  }
   if (bookingId && tripStopId) {
     const ops = await apiAs(OPS)
     const back = await ops.tryCall('POST', `admin/assignments/${bookingId}/office/fleet-return`, { reason: 'Automated test: vehicle back at the yard.' })
@@ -155,8 +166,6 @@ test('Setup: driver starts; the office completes pickup and drop-off with no pho
   await expect.poll(() => statusOf(ops), { timeout: 30_000 }).toBe('in_transit')
   const office = `admin/assignments/${bookingId}/office`
   await ops.post(`${office}/trips/${tripId}/pickup`, { reason: "Automated test: the driver's phone is dead." })
-  // A gap between the two, so the drop-off time can later be moved 1 s back.
-  await new Promise((r) => setTimeout(r, 3_000))
   await ops.post(`${office}/trip-stops/${tripStopId}/delivered`, { reason: "Automated test: the driver's phone is dead." })
   await ops.dispose()
 })
@@ -181,23 +190,15 @@ test('PRF-001 Switching the type in a proof upload survives a live update of the
   await dialog.locator('input[type="file"]').setInputFiles('e2e/fixtures/delivery-receipt.pdf')
   await expect(dialog.getByText('delivery-receipt.pdf')).toBeVisible()
 
-  // A live update re-renders the page behind the pop-up: the office corrects
-  // the drop-off time (signals live:bookings), and the page re-reads the booking.
-  // Another office account (one session per account: ops001 is the browser).
-  const ops = await apiAs(ADMIN)
-  const timeline = await ops.get(`admin/assignments/${bookingId}/timeline`)
-  const trips = Array.isArray(timeline) ? timeline : (timeline.data ?? timeline.trips ?? [])
-  const stop = trips.flatMap((t: { stops?: Array<{ trip_stop_id: string; proof?: { at: string } | null }> }) => t.stops ?? [])
-    .find((s: { trip_stop_id: string }) => s.trip_stop_id === tripStopId)
-  expect(stop?.proof?.at, 'the office-recorded drop-off time').toBeTruthy()
+  // A live update re-renders the page behind the pop-up: the driver's app
+  // reports the truck back at the yard (live:bookings; the booking becomes
+  // Delivered), and the page re-reads the booking. An office account can't do
+  // this here: the open booking is locked to ops001 while the pop-up is open.
   const reread = page.waitForResponse((r) =>
-    r.request().method() === 'GET' && r.url().includes(`assignments/${bookingId}`) && r.ok(), { timeout: 30_000 })
-  await ops.put(`admin/assignments/${bookingId}/timeline`, {
-    trip_id: tripId, trip_stop_id: tripStopId, stage: 'proof',
-    at: new Date(new Date(stop!.proof!.at).getTime() - 1_000).toISOString(),
-    note: 'Automated test: live update while the upload is open.',
-  })
-  await ops.dispose()
+    r.request().method() === 'GET' && r.url().includes(bookingId) && r.ok(), { timeout: 30_000 })
+  const driver = await apiAs(driverTag)
+  await driver.patch(`driver/bookings/${bookingId}/fleet-return`, { latitude: PLACES.pickup.latitude, longitude: PLACES.pickup.longitude, accuracy_m: 5 })
+  await driver.dispose()
   await reread
   // Let React apply what came back.
   await page.waitForTimeout(1_000)
@@ -215,6 +216,41 @@ test('PRF-001 Switching the type in a proof upload survives a live update of the
   await page.getByRole('button', { name: 'Upload Proof of Pickup' }).click()
   await expectDocType(dialog, 'Proof of Pickup', 'proof_of_pickup')
   await expect(dialog.getByText('delivery-receipt.pdf')).toHaveCount(0)
+
+  expect(problems.serverErrors).toEqual([])
+  expect(problems.pageErrors).toEqual([])
+})
+
+test('PRF-002 An uploaded Proof of Delivery shows on the drop-off with who uploaded it', async ({ page }) => {
+  const problems = watch(page)
+  await signInWithPassword(page, OPS)
+  await expectSignedInto(page, PORTAL.ops)
+  await openBooking(page, PORTAL.ops)
+
+  // Pickup and drop-off both owe proof.
+  await expect(page.getByText('Proof missing')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Upload Proof of Delivery' }).click()
+  const dialog = page.getByRole('dialog').filter({ hasText: 'Upload Document' })
+  await expectDocType(dialog, 'Proof of Delivery', 'proof_of_delivery')
+  await dialog.locator('input[type="file"]').setInputFiles('e2e/fixtures/proof.jpg')
+  // Not delivery-receipt.pdf: the client attached that name to this booking, and
+  // one booking never holds two files of the same name (409).
+  await dialog.getByRole('button', { name: 'Upload', exact: true }).click()
+  // A proof goes to the client at once, so it asks first, naming the booking.
+  await expect(page.getByText(`Upload Proof of Delivery for ${ref}?`)).toBeVisible()
+  await page.getByRole('button', { name: 'Yes, Upload' }).click()
+  await expect(dialog).toBeHidden({ timeout: 30_000 })
+
+  // The drop-off now lists the file with who uploaded it; only the pickup still owes proof.
+  const row = page.getByRole('button', { name: /Proof of Delivery.*Uploaded by .+ \(Operations Manager\)/ })
+  await expect(row).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Proof missing')).toHaveCount(1)
+  await expect(page.getByText('a Proof of Delivery is on file')).toHaveCount(0)
+
+  // It opens in the file viewer, not a new tab.
+  await row.click()
+  await expect(page.getByText('proof.jpg').first()).toBeVisible()
+  expect(page.context().pages()).toHaveLength(1)
 
   expect(problems.serverErrors).toEqual([])
   expect(problems.pageErrors).toEqual([])
