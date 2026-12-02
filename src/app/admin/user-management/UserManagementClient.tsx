@@ -802,7 +802,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
     : null
   const addLabel =
     tabAccountType === 'clients'        ? 'Add Client'
-    : tabAccountType === 'company-driver' ? 'Add Driver'
+    : tabAccountType === 'company-driver' ? 'Add Company Driver'
     : tabAccountType === 'vendor-driver'  ? 'Add Vendor Driver'
     : 'Add User'
 
