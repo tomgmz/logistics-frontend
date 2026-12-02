@@ -255,7 +255,7 @@ function RowMenu({ user, mode, onView, onEdit, onStatusChange, security, lockedB
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
     ...(!itMode
-      ? [{ label: 'Edit', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(access.canEdit) }]
+      ? [{ label: 'Edit Details', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(access.canEdit) }]
       : []),
     ...(itMode
       ? statusActionsFor(user).map((a) => ({
