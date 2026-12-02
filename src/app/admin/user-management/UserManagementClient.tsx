@@ -33,6 +33,7 @@ import { externalDriverService, type VendorDriverUser } from '@/lib/services/adm
 import { READ_ONLY_HINT, useModuleAccess, writeAccess } from '@/components/layout/ModuleAccess'
 import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
 import AccountActionConfirm, { restoreConfirmDescription, statusConfirmCopy, type AccountConfirm, type AccountKind } from '@/components/admin/AccountActionConfirm'
+import { InvestigationBadge, isInvestigationLocked, useAccountSecurity } from '@/components/admin/AccountSecurityActions'
 
 import { TableCard } from '@/components/ui/untitled/table-card'
 import { Button } from '@/components/ui/untitled/button'
@@ -181,7 +182,9 @@ const STATUS_CFG: Record<UserStatus, { label: string; cls: string }> = {
   permanently_locked: { label: 'Locked',      cls: 'bg-[#f62626]/20 text-[#f62626] border-[#f62626]'     },
 }
 
-function StatusBadge({ status }: { status: UserStatus }) {
+function StatusBadge({ status, investigation = false }: { status: UserStatus; investigation?: boolean }) {
+  // Locked for investigation by the IT Administrator: says so instead of "Deactivated".
+  if (investigation) return <InvestigationBadge />
   const { label, cls } = STATUS_CFG[status] ?? STATUS_CFG.inactive
   return (
     <span className={`t-badge min-w-[62px] 3xl:min-w-[70px] ${cls}`}>
@@ -223,11 +226,23 @@ interface RowMenuProps {
   onView: () => void
   onEdit: () => void
   onStatusChange: (s: UserStatus) => void
+  /** IT Administrator mode: Reset Password / Lock for Investigation / Lift (useAccountSecurity). */
+  security: RowAction[]
   /** Someone else has this account open for editing: no actions until they finish. */
   lockedBy?: string
 }
 
-function RowMenu({ user, mode, onView, onEdit, onStatusChange, lockedBy }: RowMenuProps) {
+/**
+ * Status actions offered for this account. Locked for investigation: it is
+ * already deactivated and Activate is refused until the lock is lifted, so only
+ * Archive is left.
+ */
+function statusActionsFor(user: AnyUser) {
+  const investigation = isInvestigationLocked(user)
+  return STATUS_ACTIONS.filter((a) => a.status !== user.status && (!investigation || a.status === 'archived'))
+}
+
+function RowMenu({ user, mode, onView, onEdit, onStatusChange, security, lockedBy }: RowMenuProps) {
   const access = useModuleAccess()
   const itMode = mode === 'it-admin'
   if (lockedBy) return <LockedRow holder={lockedBy} onView={onView} />
@@ -243,21 +258,24 @@ function RowMenu({ user, mode, onView, onEdit, onStatusChange, lockedBy }: RowMe
       ? [{ label: 'Edit', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(access.canEdit) }]
       : []),
     ...(itMode
-      ? STATUS_ACTIONS.filter((a) => a.status !== user.status).map((a) => ({
+      ? statusActionsFor(user).map((a) => ({
           label: a.label, icon: a.icon, tone: a.tone, section: 'Account', description: a.description,
           onSelect: () => onStatusChange(a.status), ...gated(statusAllowed(a.status)),
         }))
       : []),
+    ...(itMode ? security : []),
   ]
   return <RowActionMenu actions={actions} heading={displayName(user)} subheading={user.email} iconSize={18} />
 }
 
 /** The archived view's row menu: look at the account, or bring it back. */
-function ArchivedRowMenu({ user, mode, onView, onRestore, lockedBy }: {
+function ArchivedRowMenu({ user, mode, onView, onRestore, security, lockedBy }: {
   user:      AnyUser
   mode:      UserManagementMode
   onView:    () => void
   onRestore: () => void
+  /** Lift Investigation Lock, when the archived account still carries one. */
+  security:  RowAction[]
   lockedBy?: string
 }) {
   // Restoring undoes an archive, so it needs the same "All" tier archiving does.
@@ -268,7 +286,9 @@ function ArchivedRowMenu({ user, mode, onView, onRestore, lockedBy }: {
 
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
-    ...(itMode
+    // Restore is refused while an investigation lock is on: lift it first.
+    ...(itMode && isInvestigationLocked(user) ? security : []),
+    ...(itMode && !isInvestigationLocked(user)
       ? [{ label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent' as const, onSelect: onRestore,
            section: 'Account', description: 'Bring the account back as Active', ...gated(itMode || canDelete) }]
       : []),
@@ -281,7 +301,7 @@ function ArchivedRowMenu({ user, mode, onView, onRestore, lockedBy }: {
  * link, and the account status actions. Password resets go through the reset queue,
  * as for a company driver.
  */
-function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, lockedBy }: {
+function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, security, lockedBy }: {
   user:      VendorDriverUser
   mode:      UserManagementMode
   onDone:    () => Promise<void> | void
@@ -289,6 +309,8 @@ function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, loc
   onEdit:    () => void
   /** Activate / Deactivate / Archive, as for a company driver (confirmed first). */
   onStatusChange: (s: UserStatus) => void
+  /** IT Administrator mode: Reset Password / Lock for Investigation / Lift. */
+  security: RowAction[]
   lockedBy?: string
 }) {
   const { canEdit } = useModuleAccess()
@@ -320,10 +342,11 @@ function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, loc
     ...(user.status === 'active'
       ? [{ label: 'Send Passkey Link', icon: <Send size={15} />, onSelect: () => void resend(), section: 'Passkey', description: 'Email an optional passkey setup link' }]
       : []),
-    ...STATUS_ACTIONS.filter((x) => x.status !== user.status).map((x) => ({
+    ...statusActionsFor(user).map((x) => ({
       label: x.label, icon: x.icon, tone: x.tone, section: 'Account', description: x.description,
       onSelect: () => onStatusChange(x.status),
     })),
+    ...security,
   ]
 
   const actions: RowAction[] = [
@@ -443,7 +466,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
         <td className={TD_MUTED}><EmailText value={user.email} /></td>
         <td className={TD_MUTED}>{user.phone ?? '—'}</td>
         <td><RoleBadge role={user.role} /></td>
-        <td><StatusBadge status={user.status} /></td>
+        <td><StatusBadge status={user.status} investigation={isInvestigationLocked(user)} /></td>
       </>
     )
   }
@@ -457,7 +480,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
           <td className={TD_NAME}>{name}</td>
           <td className={TD_MUTED}><EmailText value={u.email} /></td>
           <td className={TD_MUTED}>{u.clients?.company_name ?? '—'}</td>
-          <td><StatusBadge status={u.status} /></td>
+          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
           <td className={TD_MUTED}><LastLogin iso={u.last_login_at ?? null} /></td>
         </>
       )
@@ -483,7 +506,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
               </span>
             )}
           </td>
-          <td><StatusBadge status={u.status} /></td>
+          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
         </>
       )
     }
@@ -503,7 +526,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
               <LicenseExpiryBadge expiry={u.drivers?.license_expiry ?? null} />
             </div>
           </td>
-          <td><StatusBadge status={u.status} /></td>
+          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
         </>
       )
     }
@@ -680,6 +703,9 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
 
   /** Reload whichever user list is showing. */
   const refetchCurrentTab = table.reload
+  // Reset Password (shown once) and the investigation lock: IT Administrator mode only.
+  const security = useAccountSecurity(refetchCurrentTab)
+  const securityFor = (user: AnyUser) => (itMode ? security.actionsFor(user) : [])
 
   // Counted over the whole roster, not the current page or search, so the notice
   // never undercounts.
@@ -915,6 +941,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
                                 mode={mode}
                                 onView={() => openEdit(user, true)}
                                 onRestore={() => handleRestore(user)}
+                                security={securityFor(user)}
                                 lockedBy={userLocks.get(user.user_id)}
                               />
                             ) : activeTab === 'vendor-drivers' ? (
@@ -922,6 +949,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
                                 user={user as VendorDriverUser}
                                 mode={mode}
                                 onStatusChange={(s) => handleStatusChange(user, s)}
+                                security={securityFor(user)}
                                 onDone={refetchCurrentTab}
                                 onView={() => openEdit(user, true)}
                                 onEdit={() => openEdit(user)}
@@ -934,6 +962,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
                                 onView={() => openEdit(user, true)}
                                 onEdit={() => openEdit(user)}
                                 onStatusChange={(s) => handleStatusChange(user, s)}
+                                security={securityFor(user)}
                                 lockedBy={userLocks.get(user.user_id)}
                               />
                             )}
@@ -986,6 +1015,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
       )}
 
       <AccountActionConfirm pending={confirmAction} onClose={() => setConfirmAction(null)} />
+      {itMode && security.dialogs}
 
       <AccountTypePicker
         open={showTypePicker}

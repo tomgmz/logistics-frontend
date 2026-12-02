@@ -41,6 +41,7 @@ import { TabsMinimal } from '@/components/ui/untitled/tabs'
 import { UserPlus01 as UserPlusIcon } from '@untitledui/icons'
 import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
 import AccountActionConfirm, { statusConfirmCopy, type AccountConfirm } from '@/components/admin/AccountActionConfirm'
+import { InvestigationBadge, isInvestigationLocked, useAccountSecurity } from '@/components/admin/AccountSecurityActions'
 import { useServerTable } from '@/lib/hooks/useServerTable'
 import { TruncatedText } from '@/components/ui/TruncatedText'
 import { ORDER_LABELS, isReversed, orderField, orderRules, reverseParam, withoutOrder } from '@/lib/table-order'
@@ -206,6 +207,8 @@ interface RowMenuProps {
   onEdit: () => void
   onManageAccess: () => void
   onStatusChange: (s: UserStatus) => void
+  /** Reset Password / Lock for Investigation / Lift (useAccountSecurity). */
+  security: RowAction[]
   /** Someone else has this account open for editing: no actions until they finish. */
   lockedBy?: string
 }
@@ -227,14 +230,17 @@ function staffName(u: AnyUser): string {
   return [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email
 }
 
-function RowMenu({ user, onView, onEdit, onManageAccess, onStatusChange, lockedBy }: RowMenuProps) {
+function RowMenu({ user, onView, onEdit, onManageAccess, onStatusChange, security, lockedBy }: RowMenuProps) {
   if (lockedBy) return <LockedRow holder={lockedBy} onView={onView} />
+  // Locked for investigation: Activate is refused until the lock is lifted, and
+  // it is already deactivated, so Archive is the only status change left.
+  const investigation = isInvestigationLocked(user)
 
   const status: RowAction[] = ([
     { status: 'active'      as UserStatus, label: 'Activate',   icon: <ShieldCheck size={15} />, tone: 'default' as const, description: 'Let them sign in again' },
     { status: 'deactivated' as UserStatus, label: 'Deactivate', icon: <ShieldOff size={15} />,   tone: 'caution' as const, description: 'Sign them out and block sign-in' },
     { status: 'archived'    as UserStatus, label: 'Archive',    icon: <Archive size={15} />,     tone: 'warning' as const, description: 'Remove from the list; can be restored' },
-  ]).filter((a) => a.status !== user.status).map((a) => ({
+  ]).filter((a) => a.status !== user.status && (!investigation || a.status === 'archived')).map((a) => ({
     label: a.label, icon: a.icon, tone: a.tone, section: 'Account', description: a.description,
     onSelect: () => onStatusChange(a.status),
   }))
@@ -248,6 +254,7 @@ function RowMenu({ user, onView, onEdit, onManageAccess, onStatusChange, lockedB
            section: 'Details', description: 'Read Only or Manage All per module' }]
       : []),
     ...status,
+    ...security,
   ]
   return <RowActionMenu actions={actions} heading={staffName(user)} subheading={user.email} iconSize={18} />
 }
@@ -275,16 +282,21 @@ function TableSkeleton({ cols, rows }: { cols: number; rows: number }) {
 }
 
 /** The archived view's row menu: look at the account, or bring it back. */
-function ArchivedRowMenu({ user, onView, onRestore, lockedBy }: {
+function ArchivedRowMenu({ user, onView, onRestore, security, lockedBy }: {
   user:      AnyUser
   onView:    () => void
   onRestore: () => void
+  /** Lift Investigation Lock, when the archived account still carries one. */
+  security:  RowAction[]
   lockedBy?: string
 }) {
   if (lockedBy) return <LockedRow holder={lockedBy} onView={onView} />
+  // Restore is refused while an investigation lock is on: lift it first.
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
-    { label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent', onSelect: onRestore, section: 'Account', description: 'Bring the account back as Active' },
+    ...(isInvestigationLocked(user)
+      ? security
+      : [{ label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent' as const, onSelect: onRestore, section: 'Account', description: 'Bring the account back as Active' }]),
   ]
   return <RowActionMenu actions={actions} heading={staffName(user)} subheading={user.email} iconSize={18} />
 }
@@ -333,7 +345,7 @@ function renderCells(user: AnyUser) {
       <td className={TD_MUTED}><EmailText value={u.email} /></td>
       <td className={TD_MUTED}>{u.phone ?? '—'}</td>
       <td className={TD_BADGE}><RoleBadge role={u.role} /></td>
-      <td className={TD_BADGE}><StatusBadge status={u.status} /></td>
+      <td className={TD_BADGE}>{isInvestigationLocked(u) ? <InvestigationBadge /> : <StatusBadge status={u.status} />}</td>
     </>
   )
 }
@@ -483,6 +495,9 @@ export default function AdministratorManagementView({ archive }: {
     if (isResetsTab) return
     await reloadTable()
   }, [isResetsTab, reloadTable])
+
+  // Reset Password (shown once) and the investigation lock: IT Administrator only.
+  const security = useAccountSecurity(refetchCurrentTab)
 
   function handleStatusChange(user: AnyUser, status: UserStatus) {
     const serviceTab = activeTab === 'all' || activeTab === 'archived'
@@ -697,6 +712,7 @@ export default function AdministratorManagementView({ archive }: {
                                 user={user}
                                 onView={() => openEdit(user, true)}
                                 onRestore={() => handleRestore(user)}
+                                security={security.actionsFor(user)}
                                 lockedBy={userLocks.get(user.user_id)}
                               />
                             ) : (
@@ -706,6 +722,7 @@ export default function AdministratorManagementView({ archive }: {
                                 onEdit={() => openEdit(user)}
                                 onManageAccess={() => setPermUser(user)}
                                 onStatusChange={(s) => handleStatusChange(user, s)}
+                                security={security.actionsFor(user)}
                                 lockedBy={userLocks.get(user.user_id)}
                               />
                             )}
@@ -755,6 +772,7 @@ export default function AdministratorManagementView({ archive }: {
       )}
 
       <AccountActionConfirm pending={confirmAction} onClose={() => setConfirmAction(null)} />
+      {security.dialogs}
 
       <AccountTypePicker
         open={showTypePicker}

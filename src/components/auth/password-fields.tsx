@@ -19,25 +19,21 @@ export interface Requirement {
 
 /**
  * The rules that actually GATE submission — these mirror `passwordField()` in
- * logistics-backend/src/schema/admin/shared.schema.ts one for one.
- *
- * Note what is absent: a special-character rule. Both of these screens used to
- * display one as if it were required, but the API has never enforced it, so it
- * was a rule users had to satisfy for no reason. It lives in STRENGTH_BONUS
- * below instead, where it reads as the advice it always was. If the backend rule
- * ever gains a special-character requirement, move it back up here.
+ * logistics-backend/src/schema/admin/shared.schema.ts one for one (and the
+ * driver app's REQUIREMENTS). A special character is required since 2026-12-02
+ * (user decision); generated temporary passwords include one too.
  */
 export const REQUIREMENTS: Requirement[] = [
-  { label: 'At least 8 characters',     test: v => v.length >= 8 },
-  { label: 'One uppercase letter (A–Z)', test: v => /[A-Z]/.test(v) },
-  { label: 'One lowercase letter (a–z)', test: v => /[a-z]/.test(v) },
-  { label: 'One number (0–9)',           test: v => /\d/.test(v) },
+  { label: 'At least 8 characters',          test: v => v.length >= 8 },
+  { label: 'One uppercase letter (A–Z)',     test: v => /[A-Z]/.test(v) },
+  { label: 'One lowercase letter (a–z)',     test: v => /[a-z]/.test(v) },
+  { label: 'One number (0–9)',               test: v => /\d/.test(v) },
+  { label: 'One special character (!@#…)',   test: v => /[^A-Za-z0-9]/.test(v) },
 ]
 
-// Advisory only — these move the strength meter but never block the button.
+// Advisory only — moves the strength meter but never blocks the button.
 const STRENGTH_BONUS: Requirement[] = [
   { label: '12 characters or more',  test: v => v.length >= 12 },
-  { label: 'A symbol (!@#…)',        test: v => /[^A-Za-z0-9]/.test(v) },
 ]
 
 const STRENGTH_STEPS = REQUIREMENTS.length + STRENGTH_BONUS.length

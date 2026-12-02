@@ -41,6 +41,9 @@ export interface BaseUser {
   last_login_ip: string | null
   failed_login_attempts: number
   lockup_count: number
+  /** Set while the IT Administrator has the account locked for investigation (status is 'deactivated'). */
+  investigation_locked_at?: string | null
+  investigation_reason?:    string | null
 }
 
 export interface AdminUser extends BaseUser {
