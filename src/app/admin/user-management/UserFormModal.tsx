@@ -81,7 +81,7 @@ export type DriverSource = 'company' | 'vendor'
 const TAB_LABELS: Record<UserTab, string> = {
   admins:              'Administrator',
   clients:             'Client',
-  drivers:             'Driver',
+  drivers:             'Company Driver',
   'general-managers':  'General Manager',
   'fleet-admins':      'Fleet Manager',
   'operations-admins': 'Operations Manager',
