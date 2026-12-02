@@ -83,7 +83,7 @@ type NewAccountType = 'clients' | 'company-driver' | 'vendor-driver'
 
 // The search box names exactly the fields the server matches (user-directory.service.ts).
 const SEARCH_PLACEHOLDER: Record<TabValue, string> = {
-  all:              'Search name, email, phone or company',
+  all:              'Search name, email or phone',
   clients:          'Search name, email, phone or company',
   drivers:          'Search name, email or phone',
   'vendor-drivers': 'Search name, email, phone or vendor',
