@@ -486,6 +486,7 @@ function AssignmentPanel({
   onOpenPicker,
   onClosePicker,
   canEdit,
+  unchanged,
   hideEmptyCard = false,
 }: {
   detail:          BookingDetail
@@ -525,6 +526,8 @@ function AssignmentPanel({
   onClosePicker:   () => void
   /** Booking Management tier allows edits; Read Only sees the buttons disabled. */
   canEdit:         boolean
+  /** The picks are still what the pop-up opened with: Update has nothing to save. */
+  unchanged:       boolean
   /** Not yet assigned: no card, only the pop-up (the progress step has the button). */
   hideEmptyCard?:  boolean
 }) {
@@ -710,7 +713,7 @@ function AssignmentPanel({
             </button>
             <button
               type="button"
-              disabled={assignBusy || !canSubmit}
+              disabled={assignBusy || !canSubmit || (isAssigned && unchanged)}
               onClick={onAssign}
               className="flex-1 py-2 rounded-lg text-sm font-bold transition-colors disabled:opacity-40"
               style={{
@@ -2750,6 +2753,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                             onAssign={() => { setAssignReason(''); setAssignReasonError(null); setConfirmAssign(true) }}
                             onOpenPicker={() => { setCrewStart(crewNow); setAssignEditMode(true) }}
                             canEdit={canEdit}
+                            unchanged={crewNow === crewStart}
                             hideEmptyCard
                             onClosePicker={() => crewGuard.requestClose(() => {
                               setAssignEditMode(false)
