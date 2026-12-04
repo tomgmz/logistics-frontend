@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, KeyRound, LockKeyhole, LockKeyholeOpen } from 'lucide-react'
+import { Check, Copy, KeyRound } from 'lucide-react'
 import ReusableModal, { BodyPortal } from '@/components/layout/ReusableModal'
 import { FieldError, errorBorder } from '@/components/ui/FieldError'
 import type { RowAction } from '@/components/ui/RowActionMenu'
@@ -19,12 +19,17 @@ import { extractApiError, getApiErrorMessage } from '@/lib/api-error'
  *   person or by phone. The user must set their own at the next sign-in and is
  *   emailed that it happened (never the password). Microsoft 365 / Google
  *   Workspace admin reset pattern.
- * - Lock for Investigation: deactivated, signed out everywhere, records kept,
- *   reason recorded. Only Lift Investigation Lock reopens it. The investigation
- *   reads the logs; nobody signs in as the user.
+ * - Deactivate asks for a reason (it goes on the audit record). This is also
+ *   how an account is put on hold while something is looked into: only the IT
+ *   Administrator can activate or deactivate, so no separate lock is needed
+ *   (Lock for Investigation was removed 2026-12-04). Nobody signs in as the
+ *   user; the investigation reads the logs.
+ * - Activate can also reset the password, set before sign-in reopens, for an
+ *   account whose password may be known to someone else.
  *
  * A page calls useAccountSecurity(onDone), adds actionsFor(user) to each row
- * menu and renders `dialogs` once.
+ * menu, sends Activate / Deactivate through confirmStatus, and renders
+ * `dialogs` once.
  */
 
 const SC   = "var(--font-alegreya-sc), 'Alegreya Sans SC', sans-serif"
@@ -37,19 +42,6 @@ const RESETTABLE = new Set(['active', 'permanently_locked'])
 
 function nameOf(u: AnyUser): string {
   return [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email
-}
-
-export function isInvestigationLocked(u: Pick<AnyUser, 'investigation_locked_at'>): boolean {
-  return !!u.investigation_locked_at
-}
-
-/** Shown in the Status column in place of the status while the lock is on. */
-export function InvestigationBadge() {
-  return (
-    <span className="t-badge min-w-[62px] 3xl:min-w-[70px] bg-[#8a38f5]/[0.12] text-[#8a38f5] border-[#8a38f5]">
-      Under Investigation
-    </span>
-  )
 }
 
 function formatManila(iso: string): string {
@@ -149,14 +141,27 @@ function TemporaryPasswordModal({ result, name, onClose }: {
   )
 }
 
-// ── Lock for investigation ─────────────────────────────────────────────────
+// ── Deactivate, with a reason ──────────────────────────────────────────────
 
-function LockModal({ user, onClose, onDone }: {
-  user:    AnyUser | null
+/** What a status pop-up says; the page builds it (statusConfirmCopy). */
+export interface StatusCopy {
+  title:        string
+  description:  string
+  confirmLabel: string
+}
+
+interface DeactivateRequest {
+  user:    AnyUser
+  copy:    StatusCopy
+  perform: (reason: string) => Promise<unknown>
+}
+
+function DeactivateModal({ request, onClose, onDone }: {
+  request: DeactivateRequest | null
   onClose: () => void
   onDone:  () => void
 }) {
-  const open = !!user
+  const open = !!request
   const [reason,     setReason]     = useState('')
   const [tried,      setTried]      = useState(false)
   const [busy,       setBusy]       = useState(false)
@@ -186,26 +191,26 @@ function LockModal({ user, onClose, onDone }: {
   }, [open, askDiscard, close])
 
   async function submit() {
-    if (!user) return
+    if (!request) return
     setTried(true); setBoxError(null)
     if (reason.trim().length < 10) return
     setBusy(true)
     try {
-      await accountSecurityService.lock(user.user_id, reason.trim())
-      appToast.success(`${nameOf(user)} is locked for investigation.`)
+      await request.perform(reason.trim())
+      appToast.success(`${nameOf(request.user)} is deactivated.`)
       reset(); onClose(); onDone()
     } catch (err) {
-      setBoxError(extractApiError(err).message || 'Could not lock the account. Try again.')
+      setBoxError(extractApiError(err).message || 'Could not deactivate the account. Try again.')
     } finally {
       setBusy(false)
     }
   }
 
-  if (!user) return null
+  if (!request) return null
   return (
     <>
       <BodyPortal>
-        <div role="dialog" aria-modal="true" aria-labelledby="investigation-lock-title"
+        <div role="dialog" aria-modal="true" aria-labelledby="deactivate-title"
           onClick={close}
           className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center sm:p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.55)' }}>
@@ -213,28 +218,26 @@ function LockModal({ user, onClose, onDone }: {
             className="relative flex max-h-[90dvh] w-full max-w-full flex-col overflow-hidden rounded-t-[18px] sm:max-w-[480px] sm:rounded-[20px]"
             style={{ backgroundColor: '#424242' }}>
             <div className="shrink-0 px-5 pt-4 sm:px-7 sm:pt-5">
-              <h2 id="investigation-lock-title" className="m-0 break-words text-white"
+              <h2 id="deactivate-title" className="m-0 break-words text-white"
                 style={{ fontFamily: SC, fontWeight: 700, fontSize: 'clamp(15px, 3.5vw, 20px)', lineHeight: 1.25 }}>
-                Lock {nameOf(user)} for investigation?
+                {request.copy.title}
               </h2>
             </div>
 
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 pb-3 pt-3 sm:px-7">
               <p className="m-0 break-words text-white/75" style={{ fontSize: 'clamp(12px, 2.8vw, 15px)', lineHeight: 1.55 }}>
-                They are signed out everywhere at once and cannot sign in. Their records, messages and logs stay exactly
-                as they are, so look into it from Audit Logs and System Logs. They are not emailed; if they try to sign
-                in they see that the account is deactivated. Only you can lift the lock; Activate and Restore are
-                refused until then.
+                {request.copy.description} They are not emailed; if they try to sign in they see that the account is
+                deactivated.
               </p>
 
               <div className="space-y-1">
-                <label htmlFor="investigation-reason" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
+                <label htmlFor="deactivate-reason" className="block text-[11px] font-bold uppercase tracking-wider text-white/50">
                   Reason <span className="text-red-400">*</span>
                 </label>
-                <textarea id="investigation-reason" rows={3} value={reason} disabled={busy}
+                <textarea id="deactivate-reason" rows={3} value={reason} disabled={busy}
                   onChange={(e) => setReason(e.target.value)}
                   maxLength={500}
-                  placeholder="e.g. Bookings were cancelled from this account that the client says they did not cancel."
+                  placeholder="e.g. Resigned effective today. Or: bookings were cancelled from this account that the client says they did not cancel."
                   aria-invalid={!!reasonError}
                   className={`${FIELD} resize-none ${errorBorder(reasonError)}`} />
                 <FieldError>{reasonError}</FieldError>
@@ -251,12 +254,12 @@ function LockModal({ user, onClose, onDone }: {
               <button type="button" disabled={busy} onClick={close}
                 className="flex h-[44px] w-full items-center justify-center rounded-[8px] border border-[#818181] text-white disabled:opacity-40 sm:h-[40px] sm:w-auto sm:px-5"
                 style={{ fontFamily: SC, fontSize: 'clamp(13px, 2.5vw, 15px)' }}>
-                Back
+                Cancel
               </button>
               <button type="button" disabled={busy} onClick={() => void submit()}
                 className="flex h-[44px] w-full items-center justify-center rounded-[8px] border border-[#f62626]/35 bg-[#f62626]/15 text-[#f62626] transition-colors disabled:opacity-40 sm:h-[40px] sm:w-auto sm:px-5 [@media(hover:hover)]:hover:bg-[#f62626]/25"
                 style={{ fontFamily: SC, fontSize: 'clamp(13px, 2.5vw, 15px)' }}>
-                {busy ? 'Locking…' : 'Lock Account'}
+                {busy ? 'Deactivating…' : request.copy.confirmLabel}
               </button>
             </div>
           </div>
@@ -266,7 +269,7 @@ function LockModal({ user, onClose, onDone }: {
         open={askDiscard}
         zClassName="z-[95]"
         title="Discard what you typed?"
-        description="Nothing has been locked. If you close now, the reason is lost."
+        description="Nothing has been deactivated. If you close now, the reason is lost."
         confirmLabel="Discard"
         cancelLabel="Keep editing"
         onConfirm={() => { reset(); onClose() }}
@@ -348,24 +351,41 @@ function verificationText(user: AnyUser, v: IdentityVerification): string {
 
 // ── The hook a page uses ───────────────────────────────────────────────────
 
-export function useAccountSecurity(onDone: () => unknown): {
-  /** Row menu items for this account (empty for an archived one without a lock). */
-  actionsFor: (user: AnyUser) => RowAction[]
-  dialogs:    ReactNode
-} {
-  const [lockUser, setLockUser] = useState<AnyUser | null>(null)
-  const [shown,    setShown]    = useState<{ result: TemporaryPassword; name: string } | null>(null)
+interface ActivateRequest {
+  user:    AnyUser
+  copy:    StatusCopy
+  perform: () => Promise<unknown>
+}
 
-  // Reset Password and Lift Lock (with reset) share the identity check.
+export function useAccountSecurity(onDone: () => unknown): {
+  /** Row menu items for this account (empty for an archived one). */
+  actionsFor:    (user: AnyUser) => RowAction[]
+  /**
+   * Activate or Deactivate, through these pop-ups instead of the plain confirm:
+   * Deactivate asks for a reason (perform gets it), Activate can reset the
+   * password first.
+   */
+  confirmStatus: (
+    user:    AnyUser,
+    status:  'active' | 'deactivated',
+    copy:    StatusCopy,
+    perform: (reason?: string) => Promise<unknown>,
+  ) => void
+  dialogs:       ReactNode
+} {
+  const [deactivateReq, setDeactivateReq] = useState<DeactivateRequest | null>(null)
+  const [activateReq,   setActivateReq]   = useState<ActivateRequest | null>(null)
+  const [activateReset, setActivateReset] = useState(false)
+  const [shown,         setShown]         = useState<{ result: TemporaryPassword; name: string } | null>(null)
+
+  // Reset Password and Activate (with reset) share the identity check.
   const [resetUser,   setResetUser]   = useState<AnyUser | null>(null)
-  const [liftUser,    setLiftUser]    = useState<AnyUser | null>(null)
-  const [liftReset,   setLiftReset]   = useState(false)
   const [verified,    setVerified]    = useState<IdentityVerification | null>(null)
   const [verifyTried, setVerifyTried] = useState(false)
   const verifyError = verifyTried && !verified ? VERIFY_ERROR : undefined
   // Last check before the reset is sent: the current password stops working at once.
   const [confirmReset, setConfirmReset] = useState<
-    { user: AnyUser; verification: IdentityVerification; from: 'reset' | 'lift' } | null
+    { user: AnyUser; verification: IdentityVerification; from: 'reset' | 'activate' } | null
   >(null)
 
   const refresh = useCallback(() => { void onDone() }, [onDone])
@@ -391,51 +411,59 @@ export function useAccountSecurity(onDone: () => unknown): {
     } catch { /* handled by toast */ }
   }, [refresh])
 
-  const askLift = useCallback((user: AnyUser) => {
-    setLiftReset(false); setVerified(null); setVerifyTried(false)
-    setLiftUser(user)
-  }, [])
-
-  const runLift = useCallback(async (user: AnyUser, resetPassword: boolean, verification: IdentityVerification | null) => {
+  const runActivate = useCallback(async (req: ActivateRequest) => {
     try {
-      const res = await appToast.promise(
-        accountSecurityService.lift(user.user_id, { resetPassword, verification }),
+      await appToast.promise(
+        req.perform(),
         {
-          loading: 'Lifting the lock…',
-          success: `Investigation lock lifted for ${nameOf(user)}.`,
-          error:   (e) => getApiErrorMessage(e, 'Could not lift the lock.'),
+          loading: 'Activating…',
+          success: `${nameOf(req.user)} is active.`,
+          error:   (e) => getApiErrorMessage(e, 'Could not activate the account.'),
         },
-        { action: 'it-lift-lock', entityId: user.user_id },
+        { action: 'update-status', entityId: req.user.user_id },
       )
-      if (res.temporary) setShown({ result: res.temporary, name: nameOf(user) })
       refresh()
     } catch { /* handled by toast */ }
   }, [refresh])
 
-  const actionsFor = useCallback((user: AnyUser): RowAction[] => {
-    if (isInvestigationLocked(user)) {
-      return [{
-        label: 'Lift Investigation Lock', icon: <LockKeyholeOpen size={15} />, tone: 'accent',
-        section: 'Security', description: 'End the lock; the account goes back to how it was',
-        onSelect: () => askLift(user),
-      }]
+  const runActivateWithReset = useCallback(async (user: AnyUser, verification: IdentityVerification) => {
+    try {
+      const res = await appToast.promise(
+        accountSecurityService.activateWithReset(user.user_id, verification),
+        {
+          loading: 'Activating with a new password…',
+          success: `${nameOf(user)} is active with a new password.`,
+          error:   (e) => getApiErrorMessage(e, 'Could not activate the account.'),
+        },
+        { action: 'it-activate-reset', entityId: user.user_id },
+      )
+      setShown({ result: res.temporary, name: nameOf(user) })
+      refresh()
+    } catch { /* handled by toast */ }
+  }, [refresh])
+
+  const confirmStatus = useCallback((
+    user:    AnyUser,
+    status:  'active' | 'deactivated',
+    copy:    StatusCopy,
+    perform: (reason?: string) => Promise<unknown>,
+  ) => {
+    if (status === 'deactivated') {
+      setDeactivateReq({ user, copy, perform: (reason) => perform(reason) })
+      return
     }
-    if (user.status === 'archived') return []
-    return [
-      ...(RESETTABLE.has(user.status)
-        ? [{
-            label: 'Reset Password', icon: <KeyRound size={15} />, section: 'Security',
-            description: 'Get a temporary password to give them',
-            onSelect: () => askReset(user),
-          } satisfies RowAction]
-        : []),
-      {
-        label: 'Lock for Investigation', icon: <LockKeyhole size={15} />, tone: 'danger',
-        section: 'Security', description: 'Sign them out and block sign-in; records kept',
-        onSelect: () => setLockUser(user),
-      },
-    ]
-  }, [askLift, askReset])
+    setActivateReset(false); setVerified(null); setVerifyTried(false)
+    setActivateReq({ user, copy, perform: () => perform() })
+  }, [])
+
+  const actionsFor = useCallback((user: AnyUser): RowAction[] => {
+    if (!RESETTABLE.has(user.status)) return []
+    return [{
+      label: 'Reset Password', icon: <KeyRound size={15} />, section: 'Security',
+      description: 'Get a temporary password to give them',
+      onSelect: () => askReset(user),
+    }]
+  }, [askReset])
 
   const dialogs = (
     <>
@@ -458,48 +486,43 @@ export function useAccountSecurity(onDone: () => unknown): {
         )}
       </ReusableModal>
       <ReusableModal
-        open={!!liftUser}
-        title={liftUser ? `Lift the investigation lock on ${nameOf(liftUser)}?` : ''}
-        description={liftUser ? [
-          liftUser.investigation_reason ? `Locked because: ${liftUser.investigation_reason}` : null,
-          liftUser.status === 'archived'
-            ? 'The account stays archived; it can be restored afterwards.'
-            : 'The account goes back to how it was before the lock. The lock did not change their password, so their old password works again unless you reset it below.',
-        ].filter(Boolean).join('\n\n') : undefined}
-        confirmLabel="Lift Lock"
+        open={!!activateReq}
+        title={activateReq?.copy.title ?? ''}
+        description={activateReq?.copy.description}
+        confirmLabel={activateReq?.copy.confirmLabel ?? 'Activate'}
         cancelLabel="Cancel"
-        onCancel={() => { if (!confirmReset) setLiftUser(null) }}
+        onCancel={() => { if (!confirmReset) setActivateReq(null) }}
         onConfirm={() => {
-          const user = liftUser
-          if (!user) return
-          if (liftReset) {
+          const req = activateReq
+          if (!req) return
+          if (activateReset) {
             setVerifyTried(true)
             if (!verified) return
-            setConfirmReset({ user, verification: verified, from: 'lift' })
+            setConfirmReset({ user: req.user, verification: verified, from: 'activate' })
             return
           }
-          setLiftUser(null)
-          void runLift(user, liftReset, liftReset ? verified : null)
+          setActivateReq(null)
+          void runActivate(req)
         }}
       >
-        {liftUser && liftUser.status !== 'archived' && (
+        {activateReq && (
           <>
             <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-3">
               <input
                 type="checkbox"
-                checked={liftReset}
-                onChange={(e) => { setLiftReset(e.target.checked); setVerifyTried(false) }}
+                checked={activateReset}
+                onChange={(e) => { setActivateReset(e.target.checked); setVerifyTried(false) }}
                 className="mt-0.5 h-4 w-4 shrink-0 accent-[#4df9ed]"
               />
               <span className="text-[13px] leading-relaxed text-white/80">
                 <span className="font-semibold text-white">Also reset their password</span>
                 <br />
-                Recommended if the password may have been stolen. The old password stops working before sign-in is
-                turned back on, and you get a temporary password to give them.
+                Recommended if the account was deactivated because the password may be known to someone else. The old
+                password stops working before sign-in is turned back on, and you get a temporary password to give them.
               </span>
             </label>
-            {liftReset && (
-              <VerificationChoice user={liftUser} value={verified} onChange={setVerified} error={verifyError} />
+            {activateReset && (
+              <VerificationChoice user={activateReq.user} value={verified} onChange={setVerified} error={verifyError} />
             )}
           </>
         )}
@@ -510,8 +533,8 @@ export function useAccountSecurity(onDone: () => unknown): {
         title={confirmReset ? `Reset ${nameOf(confirmReset.user)}'s password now?` : ''}
         description={confirmReset ? [
           verificationText(confirmReset.user, confirmReset.verification),
-          confirmReset.from === 'lift'
-            ? 'The lock is lifted and their current password stops working right away. This cannot be undone.'
+          confirmReset.from === 'activate'
+            ? 'The account is activated with a new password; their old password never works again. This cannot be undone.'
             : 'Their current password stops working right away and they are signed out on every device. This cannot be undone.',
           'The temporary password is shown only once, on the next screen, so be ready to give it to them.',
         ].join('\n\n') : undefined}
@@ -522,16 +545,16 @@ export function useAccountSecurity(onDone: () => unknown): {
           const c = confirmReset
           if (!c) return
           setConfirmReset(null)
-          if (c.from === 'lift') {
-            setLiftUser(null)
-            void runLift(c.user, true, c.verification)
+          if (c.from === 'activate') {
+            setActivateReq(null)
+            void runActivateWithReset(c.user, c.verification)
           } else {
             setResetUser(null)
             void runReset(c.user, c.verification)
           }
         }}
       />
-      <LockModal user={lockUser} onClose={() => setLockUser(null)} onDone={refresh} />
+      <DeactivateModal request={deactivateReq} onClose={() => setDeactivateReq(null)} onDone={refresh} />
       <TemporaryPasswordModal
         result={shown?.result ?? null}
         name={shown?.name ?? ''}
@@ -540,5 +563,5 @@ export function useAccountSecurity(onDone: () => unknown): {
     </>
   )
 
-  return { actionsFor, dialogs }
+  return { actionsFor, confirmStatus, dialogs }
 }

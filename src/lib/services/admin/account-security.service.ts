@@ -24,17 +24,12 @@ export const accountSecurityService = {
       .post<ApiResponse<TemporaryPassword>>(`${B}/${userId}/reset-password`, { verification })
       .then((r) => r.data.data),
 
-  lock: (userId: string, reason: string) =>
+  /** Activate a deactivated or locked account with a new temporary password, set before sign-in reopens; returned once. */
+  activateWithReset: (userId: string, verification: IdentityVerification) =>
     proxyApi
-      .post<ApiResponse<unknown>>(`${B}/${userId}/investigation-lock`, { reason })
-      .then((r) => r.data.data),
-
-  /** With resetPassword, a temporary password is set before sign-in reopens and returned once. */
-  lift: (userId: string, opts: { resetPassword: boolean; verification: IdentityVerification | null }) =>
-    proxyApi
-      .post<ApiResponse<{ user_id: string; status: string; temporary: TemporaryPassword | null }>>(
-        `${B}/${userId}/investigation-lock/lift`,
-        { reset_password: opts.resetPassword, ...(opts.verification ? { verification: opts.verification } : {}) },
+      .post<ApiResponse<{ user_id: string; status: string; temporary: TemporaryPassword }>>(
+        `${B}/${userId}/activate-with-reset`,
+        { verification },
       )
       .then((r) => r.data.data),
 }

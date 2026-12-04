@@ -109,7 +109,7 @@ export const adminService = {
   update:     (id: string, p: UpdateAdminPayload) => patch<AdminUser>(`${B}/admins/${id}`, p),
   remove:     (id: string) => del(`${B}/admins/${id}`),
   activate:   (id: string) => patch<AdminUser>(`${B}/admins/${id}/activate`),
-  deactivate: (id: string) => patch<AdminUser>(`${B}/admins/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<AdminUser>(`${B}/admins/${id}/deactivate`, { reason }),
   // Archived ("deleted") account back as active; see restoreArchivedUser on the API.
   restore:    (id: string) => post<AdminUser>(`${B}/admins/${id}/restore`, {}),
 }
@@ -121,7 +121,7 @@ export const clientService = {
   update: (id: string, p: UpdateClientPayload) => patch<ClientUser>(`${B}/clients/${id}`, p),
   remove: (id: string) => del(`${B}/clients/${id}`),
   activate:   (id: string) => patch<ClientUser>(`${B}/clients/${id}/activate`),
-  deactivate: (id: string) => patch<ClientUser>(`${B}/clients/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<ClientUser>(`${B}/clients/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<ClientUser>(`${B}/clients/${id}/restore`, {}),
 }
 
@@ -158,7 +158,7 @@ export const driverService = {
   update: (id: string, p: UpdateDriverPayload) => patch<DriverUser>(`${B}/drivers/${id}`, p),
   remove: (id: string) => del(`${B}/drivers/${id}`),
   activate:   (id: string) => patch<DriverUser>(`${B}/drivers/${id}/activate`),
-  deactivate: (id: string) => patch<DriverUser>(`${B}/drivers/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<DriverUser>(`${B}/drivers/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<DriverUser>(`${B}/drivers/${id}/restore`, {}),
 }
 
@@ -169,7 +169,7 @@ export const generalManagerService = {
   update: (id: string, p: UpdateGeneralManagerPayload) => patch<AdminUser>(`${B}/general-managers/${id}`, p),
   remove: (id: string) => del(`${B}/general-managers/${id}`),
   activate:   (id: string) => patch<AdminUser>(`${B}/general-managers/${id}/activate`),
-  deactivate: (id: string) => patch<AdminUser>(`${B}/general-managers/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<AdminUser>(`${B}/general-managers/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<AdminUser>(`${B}/general-managers/${id}/restore`, {}),
 }
 
@@ -180,7 +180,7 @@ export const fleetAdminService = {
   update: (id: string, p: UpdateFleetAdminPayload) => patch<AdminUser>(`${B}/fleet-admins/${id}`, p),
   remove: (id: string) => del(`${B}/fleet-admins/${id}`),
   activate:   (id: string) => patch<AdminUser>(`${B}/fleet-admins/${id}/activate`),
-  deactivate: (id: string) => patch<AdminUser>(`${B}/fleet-admins/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<AdminUser>(`${B}/fleet-admins/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<AdminUser>(`${B}/fleet-admins/${id}/restore`, {}),
 }
 
@@ -191,7 +191,7 @@ export const operationsAdminService = {
   update: (id: string, p: UpdateOperationsAdminPayload) => patch<AdminUser>(`${B}/operations-admins/${id}`, p),
   remove: (id: string) => del(`${B}/operations-admins/${id}`),
   activate:   (id: string) => patch<AdminUser>(`${B}/operations-admins/${id}/activate`),
-  deactivate: (id: string) => patch<AdminUser>(`${B}/operations-admins/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<AdminUser>(`${B}/operations-admins/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<AdminUser>(`${B}/operations-admins/${id}/restore`, {}),
 }
 
@@ -203,7 +203,7 @@ export const itAdminService = {
   update: (id: string, p: UpdateITAdminPayload) => patch<AdminUser>(`${B}/it-admins/${id}`, p),
   remove: (id: string) => del(`${B}/it-admins/${id}`),
   activate:   (id: string) => patch<AdminUser>(`${B}/it-admins/${id}/activate`),
-  deactivate: (id: string) => patch<AdminUser>(`${B}/it-admins/${id}/deactivate`),
+  deactivate: (id: string, reason: string) => patch<AdminUser>(`${B}/it-admins/${id}/deactivate`, { reason }),
   restore:    (id: string) => post<AdminUser>(`${B}/it-admins/${id}/restore`, {}),
 
   /** The signed-in IT Admin's (or the General Manager's) place in a handover. */

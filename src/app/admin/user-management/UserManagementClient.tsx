@@ -33,7 +33,7 @@ import { externalDriverService, type VendorDriverUser } from '@/lib/services/adm
 import { READ_ONLY_HINT, useModuleAccess, writeAccess } from '@/components/layout/ModuleAccess'
 import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
 import AccountActionConfirm, { restoreConfirmDescription, statusConfirmCopy, type AccountConfirm, type AccountKind } from '@/components/admin/AccountActionConfirm'
-import { InvestigationBadge, isInvestigationLocked, useAccountSecurity } from '@/components/admin/AccountSecurityActions'
+import { useAccountSecurity } from '@/components/admin/AccountSecurityActions'
 
 import { TableCard } from '@/components/ui/untitled/table-card'
 import { Button } from '@/components/ui/untitled/button'
@@ -127,11 +127,11 @@ function serviceForTab(tab: UserMgmtTab) {
   return driverService
 }
 
-async function updateStatus(tab: UserMgmtTab, id: string, status: UserStatus): Promise<void> {
+async function updateStatus(tab: UserMgmtTab, id: string, status: UserStatus, reason = ''): Promise<void> {
   const svc = serviceForTab(tab)
 
   if (status === 'active')      return svc.activate(id).then()
-  if (status === 'deactivated') return svc.deactivate(id).then()
+  if (status === 'deactivated') return svc.deactivate(id, reason).then()
   if (status === 'archived')    return svc.remove(id)
 
   return svc.update(id, { status } as never).then()
@@ -182,9 +182,7 @@ const STATUS_CFG: Record<UserStatus, { label: string; cls: string }> = {
   permanently_locked: { label: 'Locked',      cls: 'bg-[#f62626]/20 text-[#f62626] border-[#f62626]'     },
 }
 
-function StatusBadge({ status, investigation = false }: { status: UserStatus; investigation?: boolean }) {
-  // Locked for investigation by the IT Administrator: says so instead of "Deactivated".
-  if (investigation) return <InvestigationBadge />
+function StatusBadge({ status }: { status: UserStatus }) {
   const { label, cls } = STATUS_CFG[status] ?? STATUS_CFG.inactive
   return (
     <span className={`t-badge min-w-[62px] 3xl:min-w-[70px] ${cls}`}>
@@ -226,20 +224,15 @@ interface RowMenuProps {
   onView: () => void
   onEdit: () => void
   onStatusChange: (s: UserStatus) => void
-  /** IT Administrator mode: Reset Password / Lock for Investigation / Lift (useAccountSecurity). */
+  /** IT Administrator mode: Reset Password (useAccountSecurity). */
   security: RowAction[]
   /** Someone else has this account open for editing: no actions until they finish. */
   lockedBy?: string
 }
 
-/**
- * Status actions offered for this account. Locked for investigation: it is
- * already deactivated and Activate is refused until the lock is lifted, so only
- * Archive is left.
- */
+/** Status actions offered for this account: every status but its own. */
 function statusActionsFor(user: AnyUser) {
-  const investigation = isInvestigationLocked(user)
-  return STATUS_ACTIONS.filter((a) => a.status !== user.status && (!investigation || a.status === 'archived'))
+  return STATUS_ACTIONS.filter((a) => a.status !== user.status)
 }
 
 function RowMenu({ user, mode, onView, onEdit, onStatusChange, security, lockedBy }: RowMenuProps) {
@@ -269,13 +262,11 @@ function RowMenu({ user, mode, onView, onEdit, onStatusChange, security, lockedB
 }
 
 /** The archived view's row menu: look at the account, or bring it back. */
-function ArchivedRowMenu({ user, mode, onView, onRestore, security, lockedBy }: {
+function ArchivedRowMenu({ user, mode, onView, onRestore, lockedBy }: {
   user:      AnyUser
   mode:      UserManagementMode
   onView:    () => void
   onRestore: () => void
-  /** Lift Investigation Lock, when the archived account still carries one. */
-  security:  RowAction[]
   lockedBy?: string
 }) {
   // Restoring undoes an archive, so it needs the same "All" tier archiving does.
@@ -286,9 +277,7 @@ function ArchivedRowMenu({ user, mode, onView, onRestore, security, lockedBy }: 
 
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
-    // Restore is refused while an investigation lock is on: lift it first.
-    ...(itMode && isInvestigationLocked(user) ? security : []),
-    ...(itMode && !isInvestigationLocked(user)
+    ...(itMode
       ? [{ label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent' as const, onSelect: onRestore,
            section: 'Account', description: 'Bring the account back as Active', ...gated(itMode || canDelete) }]
       : []),
@@ -309,7 +298,7 @@ function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, sec
   onEdit:    () => void
   /** Activate / Deactivate / Archive, as for a company driver (confirmed first). */
   onStatusChange: (s: UserStatus) => void
-  /** IT Administrator mode: Reset Password / Lock for Investigation / Lift. */
+  /** IT Administrator mode: Reset Password. */
   security: RowAction[]
   lockedBy?: string
 }) {
@@ -466,7 +455,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
         <td className={TD_MUTED}><EmailText value={user.email} /></td>
         <td className={TD_MUTED}>{user.phone ?? '—'}</td>
         <td><RoleBadge role={user.role} /></td>
-        <td><StatusBadge status={user.status} investigation={isInvestigationLocked(user)} /></td>
+        <td><StatusBadge status={user.status} /></td>
       </>
     )
   }
@@ -480,7 +469,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
           <td className={TD_NAME}>{name}</td>
           <td className={TD_MUTED}><EmailText value={u.email} /></td>
           <td className={TD_MUTED}>{u.clients?.company_name ?? '—'}</td>
-          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
+          <td><StatusBadge status={u.status} /></td>
           <td className={TD_MUTED}><LastLogin iso={u.last_login_at ?? null} /></td>
         </>
       )
@@ -506,7 +495,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
               </span>
             )}
           </td>
-          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
+          <td><StatusBadge status={u.status} /></td>
         </>
       )
     }
@@ -526,7 +515,7 @@ function renderCells(user: AnyUser, tab: TabValue) {
               <LicenseExpiryBadge expiry={u.drivers?.license_expiry ?? null} />
             </div>
           </td>
-          <td><StatusBadge status={u.status} investigation={isInvestigationLocked(u)} /></td>
+          <td><StatusBadge status={u.status} /></td>
         </>
       )
     }
@@ -703,7 +692,8 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
 
   /** Reload whichever user list is showing. */
   const refetchCurrentTab = table.reload
-  // Reset Password (shown once) and the investigation lock: IT Administrator mode only.
+  // Reset Password (shown once), Deactivate with a reason and Activate with a
+  // reset: IT Administrator mode only.
   const security = useAccountSecurity(refetchCurrentTab)
   const securityFor = (user: AnyUser) => (itMode ? security.actionsFor(user) : [])
 
@@ -726,7 +716,15 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
     const serviceTab = activeTab === 'clients' || activeTab === 'drivers'
       ? activeTab
       : tabFromRole(user.role)
-    // Every status change is confirmed in a pop-up first.
+    // Activate / Deactivate: the IT Administrator's pop-ups (reason, optional reset).
+    if (itMode && (status === 'active' || status === 'deactivated')) {
+      security.confirmStatus(
+        user, status, statusConfirmCopy(displayName(user), status, accountKind(user)),
+        (reason) => updateStatus(serviceTab, user.user_id, status, reason),
+      )
+      return
+    }
+    // Every other status change is confirmed in a pop-up first.
     setConfirmAction({
       ...statusConfirmCopy(displayName(user), status, accountKind(user)),
       run: async () => {
@@ -941,7 +939,6 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
                                 mode={mode}
                                 onView={() => openEdit(user, true)}
                                 onRestore={() => handleRestore(user)}
-                                security={securityFor(user)}
                                 lockedBy={userLocks.get(user.user_id)}
                               />
                             ) : activeTab === 'vendor-drivers' ? (
