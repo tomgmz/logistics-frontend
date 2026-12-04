@@ -6,6 +6,7 @@ import { ASSETS } from '@/lib/data';
 import Image from 'next/image';
 import SignInModal from '../SignInModal';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { OPEN_SIGN_IN_EVENT } from '@/lib/signInPopup';
 
 const NAV_LINKS = [
   { label: 'Home',     href: '#hero' },
@@ -36,6 +37,13 @@ export default function Navbar() {
     params.delete('signin');
     const rest = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+  }, []);
+
+  // The help assistant's "Open sign-in" (forgot-password answer).
+  useEffect(() => {
+    const open = () => { setMenuOpen(false); setSignInOpen(true); };
+    window.addEventListener(OPEN_SIGN_IN_EVENT, open);
+    return () => window.removeEventListener(OPEN_SIGN_IN_EVENT, open);
   }, []);
 
   const { scrollYProgress } = useScroll();

@@ -25,6 +25,10 @@ export interface FaqEntry {
   category:  'booking' | 'delivery' | 'tracking' | 'documents' | 'account' | 'other'
   /** Only for visitors on the landing page (signed-in clients never need it). */
   audience?: 'public'
+  /** About getting 8338's service: a visitor is offered the contact form under it. */
+  contact?:  true
+  /** About signing in: a visitor is offered "Open sign-in" (where "Forgot password?" is) under it. */
+  signIn?:   true
 }
 
 export const FAQ: FaqEntry[] = [
@@ -38,6 +42,7 @@ export const FAQ: FaqEntry[] = [
     keywords: ['become a client', 'sign up', 'signup', 'register', 'create account', 'get an account', 'new client', 'partner', 'work with you', 'apply'],
     category: 'account',
     audience: 'public',
+    contact:  true,
   },
   {
     id: 'what-we-deliver',
@@ -222,27 +227,64 @@ export const FAQ: FaqEntry[] = [
   },
   {
     id: 'password',
-    question: 'I forgot my password or can\'t sign in.',
+    question: 'I forgot my password. How do I reset it?',
     answer:
-      'On the sign-in page choose "Forgot password". Your request goes to our IT Administrator, who sends ' +
-      'you a reset link by email. The link works once and expires 5 minutes after it is sent, so open it ' +
-      'soon. Asking again does not create a second request: it reminds the administrator, and replaces a link that ' +
-      'expired. If you get back in another way (signing in or changing your password), the request closes on its ' +
-      'own. Any email address works for an account (Gmail, Yahoo, Outlook or a company domain), as long as you ' +
-      'can receive mail there. After 3 wrong passwords or codes in a row, the account locks for 3 minutes; wait, ' +
-      'then try again. After 9 wrong tries in a row (three of those locks) it stays locked until you reset your ' +
-      'password with "Forgot password"; we email you when that happens, and the IT Administrator is told. ' +
-      'Already signed in and want a new password? Open Profile (your name at the bottom of the sidebar) and ' +
-      'choose Request Change Password: it goes to the IT Administrator the same way, and after you set the new ' +
-      'password you sign in again on every device. A new password needs at least 8 characters with a capital ' +
-      'letter, a small letter, a number and a special character (such as ! @ # $). If you need back in quickly, ' +
-      'you can also call or message us: the IT Administrator can reset your password and give you a temporary ' +
-      'password in person or by phone. You get an email saying your password was reset (the email never contains ' +
-      'the password), and the temporary password works for 7 days. When you sign in with it we also email you a ' +
-      '6-digit code to enter, so the temporary password alone is not enough; then you set your own. A reset password is never sent by email, text or chat, and we never ask for yours; if anyone does, ' +
-      'do not use it and tell us. Profile also has your User Guide, a step-by-step PDF written ' +
-      'for your role (the Client guide for clients) that opens in a new tab.',
-    keywords: ['password', 'forgot', 'reset', 'change password', 'sign in', 'login', 'log in', 'locked', 'cant login', 'otp', 'code', 'user guide', 'manual', 'guide'],
+      'To reset your password:\n' +
+      '1. On the sign-in page, enter your email address and choose "Forgot password".\n' +
+      '2. Our IT Administrator sends you a reset link by email.\n' +
+      '3. Open the link within 5 minutes (it works once) and set a new password.\n' +
+      'Asking again does not create a second request: it reminds the administrator and replaces a link that ' +
+      'expired. If you get back in another way, the request closes on its own. Any email address works for an ' +
+      'account (Gmail, Yahoo, Outlook or a company domain), as long as you can receive mail there.',
+    keywords: ['password', 'forgot', 'reset', 'reset link', 'sign in', 'login', 'log in', 'cant login', 'can\'t sign in'],
+    category: 'account',
+    signIn:   true,
+  },
+  {
+    id: 'account-locked',
+    question: 'My account is locked. What do I do?',
+    answer:
+      '- After 3 wrong passwords or codes in a row, the account locks for 3 minutes. Wait, then try again.\n' +
+      '- After 9 wrong tries in a row (three of those locks), it stays locked until you reset your password with ' +
+      '"Forgot password" on the sign-in page. We email you when that happens, and the IT Administrator is told.',
+    keywords: ['locked', 'lock', 'locked out', 'wrong password', 'too many tries', 'blocked', 'otp', 'code'],
+    category: 'account',
+    signIn:   true,
+  },
+  {
+    id: 'change-password',
+    question: 'How do I change my password?',
+    answer:
+      'When you are signed in:\n' +
+      '1. Open Profile (your name at the bottom of the sidebar).\n' +
+      '2. Choose Request Change Password. It goes to the IT Administrator, who sends you a link by email.\n' +
+      '3. Set your new password from the link. You then sign in again on every device.\n' +
+      'A new password needs at least 8 characters with a capital letter, a small letter, a number and a special ' +
+      'character (such as ! @ # $).',
+    keywords: ['change password', 'new password', 'update password', 'password rules', 'password requirements'],
+    category: 'account',
+  },
+  {
+    id: 'temporary-password',
+    question: 'I need to get back in quickly. Can you reset my password by phone?',
+    answer:
+      'Yes. Call or message us: the IT Administrator can reset your password and give you a temporary password ' +
+      'in person or by phone.\n' +
+      '- You get an email saying your password was reset (the email never contains the password).\n' +
+      '- The temporary password works for 7 days.\n' +
+      '- When you sign in with it, we email you a 6-digit code to enter, then you set your own password.\n' +
+      'A reset password is never sent by email, text or chat, and we never ask for yours. If anyone does, do not ' +
+      'use it and tell us.',
+    keywords: ['temporary password', 'quickly', 'urgent', 'by phone', 'call', 'reset by phone'],
+    category: 'account',
+  },
+  {
+    id: 'user-guide',
+    question: 'Is there a user guide?',
+    answer:
+      'Yes. Open Profile (your name at the bottom of the sidebar) for your User Guide: a step-by-step PDF ' +
+      'written for your role (the Client guide for clients) that opens in a new tab.',
+    keywords: ['user guide', 'manual', 'guide', 'pdf', 'instructions', 'how to use'],
     category: 'account',
   },
   {
@@ -264,6 +306,7 @@ export const FAQ: FaqEntry[] = [
       'form, or through "Talk to our team" in the help assistant if you are already a client.',
     keywords: ['how much', 'price', 'pricing', 'cost', 'rate', 'quote', 'pay', 'payment', 'invoice', 'billing', 'charge', 'fee'],
     category: 'other',
+    contact:  true,
   },
   {
     id: 'second-driver',
@@ -353,6 +396,28 @@ export function smallTalk(text: string): SmallTalk | null {
 export const STARTER_QUESTIONS = ['book', 'track', 'confirm-completion', 'report-problem', 'proof', 'password']
   .map((id) => FAQ.find((f) => f.id === id)!)
 
-/** Quick replies for a visitor on the landing page. */
-export const PUBLIC_STARTER_QUESTIONS = ['become-client', 'what-we-deliver', 'hours', 'track', 'pricing', 'password']
+/**
+ * The landing page's FAQ section (lib/data FAQS): the four questions a company
+ * that isn't a client yet asks first.
+ */
+export const LANDING_FAQ_IDS = ['become-client', 'what-we-deliver', 'track', 'pricing']
+
+/**
+ * Quick replies for a visitor on the landing page. Never the FAQ section's
+ * questions, which are already on the page (user 2026-12-04: redundant); the
+ * assistant still answers them when asked.
+ */
+export const PUBLIC_STARTER_QUESTIONS = ['hours', 'lead-time', 'dropoffs', 'proof', 'password']
+  .filter((id) => !LANDING_FAQ_IDS.includes(id))
   .map((id) => FAQ.find((f) => f.id === id)!)
+
+/**
+ * When the AI can't be asked: does a visitor's question look like they want to
+ * start working with 8338 (become a client, a quote, a partnership, a job)?
+ * Only then does the landing page offer the contact form (user 2026-12-04).
+ */
+const INQUIRY_WORDS = /\b(become a client|new client|sign ?up|register|get an account|quote|quotation|rates?|pricing|how much|partner(ship)?|work with (you|8338)|avail|hiring|job|jobs|career|vacanc(y|ies)|apply|aplay|trabaho|magpa-?deliver)\b/i
+
+export function looksLikeInquiry(question: string, matches: FaqMatch[] = []): boolean {
+  return INQUIRY_WORDS.test(question) || matches.some((m) => m.entry.contact)
+}

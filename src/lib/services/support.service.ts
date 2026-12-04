@@ -94,10 +94,11 @@ export interface TicketBookingOption {
 }
 
 /** What POST /support/assistant answers. */
+/** inquiry: the visitor wants to become a client or join 8338 (landing page offers the contact form only then). */
 export type AssistantAnswer =
-  | { status: 'answered'; answer: string; source_ids: string[] }
-  | { status: 'off_topic' }
-  | { status: 'not_in_knowledge' }
+  | { status: 'answered'; answer: string; source_ids: string[]; inquiry?: boolean }
+  | { status: 'off_topic'; inquiry?: boolean }
+  | { status: 'not_in_knowledge'; inquiry?: boolean }
   | { status: 'unavailable' }
 
 /** The office opened it for the client (the opener is not the client's account). */

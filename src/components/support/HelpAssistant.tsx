@@ -21,7 +21,7 @@ import { useAuthStore } from '@/lib/store/auth.store'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { formatDateTime } from '@/app/utils/timeFormat'
-import { FAQ, matchFaq, smallTalk, STARTER_QUESTIONS, PUBLIC_STARTER_QUESTIONS, type FaqEntry, type FaqMatch } from '@/lib/support/faq'
+import { FAQ, matchFaq, looksLikeInquiry, smallTalk, STARTER_QUESTIONS, PUBLIC_STARTER_QUESTIONS, type FaqEntry, type FaqMatch } from '@/lib/support/faq'
 import {
   supportService, TICKET_CATEGORY_LABEL, OPEN_HELP_EVENT, openedByStaff,
   type HelpTab, type SupportTicket,
@@ -37,6 +37,9 @@ import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
 import PhotoSendDialog, { MAX_PHOTO_BYTES } from '@/components/messaging/PhotoSendDialog'
 import MessagePhoto from '@/components/messaging/MessagePhoto'
 import TicketRequestForm from './TicketRequestForm'
+import AssistantText from './AssistantText'
+import { loadVisitorChat, saveVisitorChat } from '@/lib/support/visitorChat'
+import { openSignInPopup } from '@/lib/signInPopup'
 
 /**
  * The help assistant and the client's support conversations (Intercom model).
@@ -73,6 +76,8 @@ interface Msg {
   suggestions?: FaqEntry[]
   /** Offer the "talk to our team" button under this message. */
   offerTicket?: boolean
+  /** A visitor's question about becoming a client or joining 8338: the contact form fits. */
+  inquiry?: boolean
   /** Written by the AI (Gemini) from the FAQ, not one of our own answers word for word. */
   ai?: boolean
   /** Loaded from the server: no Yes/No, no question buttons. */
@@ -185,6 +190,54 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   // client answers "Did this answer it?" (Yes or No). Each time they move to
   // just below that message, the bottom of the chat at that moment.
   const [questionsAfter, setQuestionsAfter] = useState<number | null>(null)
+
+  // ── A visitor's chat, kept in this browser (lib/support/visitorChat) ──
+  // Waits for the signed-in user to load, so a client's chat never shows a
+  // visitor's, and only fills a chat nobody has typed in yet.
+  const authReady = useSyncExternalStore(
+    (cb) => useAuthStore.persist.onFinishHydration(cb),
+    () => useAuthStore.persist.hasHydrated(),
+    () => false,
+  )
+  const keepsLocally = isPublic && !canTicket
+  const [restoreDone, setRestoreDone] = useState(false)
+  const messageCount = useRef(1)
+  messageCount.current = messages.length
+  useEffect(() => {
+    if (!authReady || !keepsLocally || restoreDone) return
+    let cancelled = false
+    void loadVisitorChat().then((chat) => {
+      if (cancelled) return
+      if (chat && messageCount.current <= 1) {
+        const byId = (id: string) => FAQ.find((f) => f.id === id)
+        setMessages(chat.lines.map((l): Msg => ({
+          id: l.id, from: l.from, text: l.text, at: l.at, ai: l.ai,
+          offerTicket: l.offerTicket, inquiry: l.inquiry,
+          faq: l.faqId ? byId(l.faqId) : undefined,
+          suggestions: l.suggestionIds?.map(byId).filter((f): f is FaqEntry => !!f),
+        })))
+        setHelped(chat.helped ?? {})
+        setQuestionsAfter(chat.questionsAfter ?? null)
+        nextId.current = Math.max(nextId.current, ...chat.lines.map((l) => l.id + 1))
+      }
+      setRestoreDone(true)
+    })
+    return () => { cancelled = true }
+  }, [authReady, keepsLocally, restoreDone])
+  useEffect(() => {
+    if (!keepsLocally || !restoreDone) return
+    void saveVisitorChat({
+      lines: messages
+        .filter((m) => m.from === 'client' || m.from === 'bot')
+        .map((m) => ({
+          id: m.id, from: m.from as 'client' | 'bot', text: m.text, at: m.at, ai: m.ai,
+          offerTicket: m.offerTicket, inquiry: m.inquiry,
+          faqId: m.faq?.id, suggestionIds: m.suggestions?.map((s) => s.id),
+        })),
+      helped,
+      questionsAfter,
+    })
+  }, [keepsLocally, restoreDone, messages, helped, questionsAfter])
 
   // ── The open conversation (server) ──
   const [convId,     setConvId]     = useState<string | null>(null)
@@ -457,14 +510,19 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   useEffect(() => { void loadChats() }, [loadChats])
   useLiveTable(['live:support_tickets'], () => { void loadTickets() }, { enabled: open && canTicket })
 
-  /** No confident answer: offer the near matches, else the team. */
-  const noAnswer = useCallback((matches: FaqMatch[]): Omit<Msg, 'id'> => (
+  /**
+   * A question about 8338 with no confident answer: offer the near matches,
+   * else the team (a visitor: the contact form, replies by email). Off-topic
+   * questions never get here (user 2026-12-04).
+   */
+  const noAnswer = useCallback((matches: FaqMatch[], inquiry: boolean): Omit<Msg, 'id'> => (
     matches.length > 0
       ? {
           from: 'bot',
           text: 'I\'m not completely sure what you mean. Is it one of these?',
           suggestions: matches.map((m) => m.entry),
           offerTicket: true,
+          inquiry,
         }
       : {
           from: 'bot',
@@ -472,6 +530,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
             ? 'Sorry, I don\'t have an answer for that. Our team can help: tap "Talk to our team" and they will reply here.'
             : 'Sorry, I don\'t have an answer for that. Our team can help: send them a message and they will reply by email.',
           offerTicket: true,
+          inquiry,
         }
   ), [canTicket])
 
@@ -496,22 +555,24 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     setTyping(false)
 
+    // Without the AI's reading, the keywords decide whether it's an inquiry.
+    const inquiry = res.status === 'unavailable' ? looksLikeInquiry(q, matches) : res.inquiry === true
     if (res.status === 'answered') {
-      const source = FAQ.find((f) => f.id === res.source_ids[0])
-      push({ from: 'bot', text: res.answer, faq: source, ai: true })
+      const source  = FAQ.find((f) => f.id === res.source_ids[0])
+      const contact = inquiry || !!source?.contact
+      push({ from: 'bot', text: res.answer, faq: source, ai: true, inquiry: contact, offerTicket: visitor && contact })
     } else if (res.status === 'off_topic') {
       push({
         from: 'bot',
         text: visitor
-          ? 'I can only help with questions about 8338 Logistics and our delivery service. Pick a common ' +
-            'question below, or send our team a message.'
+          ? 'I can only help with questions about 8338 Logistics and our delivery service. Pick a common question below.'
           : 'I can only help with questions about your bookings, deliveries, tracking and your 8338 account. ' +
             'Pick a common question below, or ask our team.',
         suggestions: visitor ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS,
-        offerTicket: true,
+        offerTicket: !visitor,
       })
     } else {
-      push(noAnswer(matches))
+      push(noAnswer(matches, inquiry))
     }
   }, [push, noAnswer, visitor, captcha])
 
@@ -545,8 +606,8 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   const pick = useCallback((entry: FaqEntry) => {
     if (typing) return
     push({ from: 'client', text: entry.question })
-    reply({ from: 'bot', text: entry.answer, faq: entry })
-  }, [push, reply, typing])
+    reply({ from: 'bot', text: entry.answer, faq: entry, inquiry: !!entry.contact, offerTicket: !canTicket && !!entry.contact })
+  }, [push, reply, typing, canTicket])
 
   /** "Talk to our team": the same conversation goes to the staff inbox. */
   const handOver = useCallback(async () => {
@@ -777,6 +838,16 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                     </span>
                     <Send size={17} className="shrink-0 text-[var(--color-cyan)]" />
                   </button>
+                  {/* A visitor's kept chat comes back as "Continue"; this starts over. */}
+                  {keepsLocally && messages.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => newChat('home')}
+                      className="block w-full text-center text-[13px] font-semibold text-[var(--color-cyan)]"
+                    >
+                      Start a new question
+                    </button>
+                  )}
 
                   {/* Search for help: live FAQ matches; Enter asks the assistant. */}
                   <div className={`${CARD} p-2`}>
@@ -950,7 +1021,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                       >
                         {m.attachmentUrl || m.from === 'staff' || (m.from === 'client' && m.history)
                           ? <MessagePhoto body={m.text} attachmentUrl={m.attachmentUrl} stamped={m.stamped} />
-                          : m.text}
+                          : m.from === 'bot' ? <AssistantText text={m.text} /> : m.text}
                       </div>
                       {m.via === 'email' && (
                         <p className={`flex items-center gap-1 text-[12px] text-white/35 ${m.from === 'client' ? 'justify-end' : ''}`}><Mail size={11} /> Sent by email</p>
@@ -970,6 +1041,17 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                         >
                           {m.faq.link.label} <ChevronRight size={12} />
                         </Link>
+                      )}
+
+                      {/* Forgot password / can't sign in: "Forgot password?" is in the sign-in pop-up. */}
+                      {!canTicket && m.faq?.signIn && (
+                        <button
+                          type="button"
+                          onClick={() => { setOpen(false); openSignInPopup() }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-cyan)]/30 px-2.5 py-1.5 text-[13px] font-semibold text-[var(--color-cyan)] hover:bg-[var(--color-cyan)]/10"
+                        >
+                          Open sign-in <ChevronRight size={12} />
+                        </button>
                       )}
 
                       {!m.history && !withTeam && (m.faq || m.ai) && helped[m.id] === undefined && (
