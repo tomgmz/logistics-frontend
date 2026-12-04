@@ -98,6 +98,20 @@ const noopSubscribe = () => () => {}
  * longer answer, but never long enough to feel slow (chat widgets keep it
  * around a second).
  */
+/**
+ * What the chat says when an AI limit is reached (the ChatGPT / GitHub model:
+ * say that a limit was hit and when it lifts, never fail silently). The keyword
+ * answers follow it, so the person can still get help.
+ */
+function limitNotice(scope: 'hour' | 'day', retryAfter: number, visitor: boolean): string {
+  if (scope === 'day') {
+    return 'I\'ve had a lot of questions from visitors today, so until midnight I can only match your questions to our common ones.'
+  }
+  const at = new Date(Date.now() + retryAfter * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return `You've asked a lot of questions in the last hour, so until ${at} I can only match your questions to our common ones.` +
+    (visitor ? '' : ' Our team can still help any time.')
+}
+
 function typingDelay(text: string): number {
   return Math.min(1600, Math.max(700, 400 + text.length * 6))
 }
@@ -324,6 +338,8 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   // question buttons do nothing), so replies never arrive out of order.
   const [typing, setTyping] = useState(false)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // When a reached AI limit lifts (ms). Until then questions skip the AI.
+  const limitedUntil = useRef(0)
   useEffect(() => () => { if (typingTimer.current) clearTimeout(typingTimer.current) }, [])
   const reply = useCallback((m: Omit<Msg, 'id'>) => {
     if (typingTimer.current) clearTimeout(typingTimer.current)
@@ -546,6 +562,12 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
    */
   const askAi = useCallback(async (q: string, earlier: string[], matches: FaqMatch[]) => {
     if (typingTimer.current) { clearTimeout(typingTimer.current); typingTimer.current = null }
+    // A limit was reached earlier in this chat: the keyword answers until it
+    // lifts, without asking the server again (it would only refuse).
+    if (Date.now() < limitedUntil.current) {
+      reply(noAnswer(matches, looksLikeInquiry(q, matches)))
+      return
+    }
     setTyping(true)
     const started = Date.now()
     const res     = visitor
@@ -554,6 +576,13 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     const wait    = 700 - (Date.now() - started)
     if (wait > 0) await new Promise((r) => setTimeout(r, wait))
     setTyping(false)
+
+    if (res.status === 'limited') {
+      limitedUntil.current = Date.now() + res.retry_after * 1000
+      push({ from: 'bot', text: limitNotice(res.scope, res.retry_after, visitor) })
+      push(noAnswer(matches, looksLikeInquiry(q, matches)))
+      return
+    }
 
     // Without the AI's reading, the keywords decide whether it's an inquiry.
     const inquiry = res.status === 'unavailable' ? looksLikeInquiry(q, matches) : res.inquiry === true
@@ -574,7 +603,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     } else {
       push(noAnswer(matches, inquiry))
     }
-  }, [push, noAnswer, visitor, captcha])
+  }, [push, reply, noAnswer, visitor, captcha])
 
   const ask = useCallback((text: string) => {
     const q = text.trim()

@@ -1,5 +1,6 @@
 import { getApiUrl } from '@/lib/api/api-url'
 import { maskId } from '@/lib/masked-id'
+import { visitorId } from '@/lib/support/visitorId'
 import proxyApi, { initCsrf } from '@/lib/api/auth.api'
 import type { PagedResponse, PageRequest } from '@/lib/hooks/useServerTable'
 
@@ -100,6 +101,20 @@ export type AssistantAnswer =
   | { status: 'off_topic'; inquiry?: boolean }
   | { status: 'not_in_knowledge'; inquiry?: boolean }
   | { status: 'unavailable' }
+  /**
+   * A limit was reached (hour: this account / browser / network; day: all
+   * visitors together). The chat says so and when it lifts, then falls back to
+   * the keyword answers. retry_after is in seconds.
+   */
+  | { status: 'limited'; scope: 'hour' | 'day'; retry_after: number }
+
+/** A 429 from an assistant route, read as 'limited'; anything else is null. */
+function limitedFrom(status: number, body: unknown): AssistantAnswer | null {
+  if (status !== 429) return null
+  const b = (body ?? {}) as { retryAfter?: unknown; scope?: unknown }
+  const retry = typeof b.retryAfter === 'number' && b.retryAfter > 0 ? b.retryAfter : 60 * 60
+  return { status: 'limited', scope: b.scope === 'day' ? 'day' : 'hour', retry_after: retry }
+}
 
 /** The office opened it for the client (the opener is not the client's account). */
 export function openedByStaff(t: SupportTicket): boolean {
@@ -129,15 +144,17 @@ export const supportService = {
       await initCsrf()
       const { data } = await proxyApi.post<{ data: AssistantAnswer }>('/support/assistant', { question, earlier })
       return data.data ?? { status: 'unavailable' }
-    } catch {
-      return { status: 'unavailable' }
+    } catch (err) {
+      const res = (err as { response?: { status?: number; data?: unknown } })?.response
+      return (res?.status && limitedFrom(res.status, res.data)) || { status: 'unavailable' }
     }
   },
 
   /**
    * The same for a visitor on the landing page (not signed in): public
-   * knowledge only, a Turnstile token per question, no cookies. Any failure
-   * (limit, captcha, server) reads as 'unavailable'.
+   * knowledge only, a Turnstile token per question, no cookies, and this
+   * browser's random id (the hourly limit counts per browser). A limit reads as
+   * 'limited'; any other failure (captcha, server) as 'unavailable'.
    */
   async askPublic(question: string, earlier: string[], captchaToken: string | undefined): Promise<AssistantAnswer> {
     try {
@@ -145,10 +162,10 @@ export const supportService = {
         method:      'POST',
         headers:     { 'Content-Type': 'application/json' },
         credentials: 'omit',
-        body:        JSON.stringify({ question, earlier, captcha_token: captchaToken }),
+        body:        JSON.stringify({ question, earlier, captcha_token: captchaToken, visitor_id: visitorId() }),
       })
-      if (!res.ok) return { status: 'unavailable' }
       const body = await res.json().catch(() => null) as { data?: AssistantAnswer } | null
+      if (!res.ok) return limitedFrom(res.status, body) ?? { status: 'unavailable' }
       return body?.data ?? { status: 'unavailable' }
     } catch {
       return { status: 'unavailable' }
