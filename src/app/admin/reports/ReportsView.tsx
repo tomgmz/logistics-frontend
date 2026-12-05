@@ -244,8 +244,11 @@ export default function ReportsView() {
     const r = vendorFixOf
     setBusy(true)
     try {
-      await confirmVendorFix(r.report_id, note)
-      appToast.success('Vendor confirmation recorded. The report can now be resolved.', { action: 'report-vendor-fix', entityId: r.report_id })
+      const saved = await confirmVendorFix(r.report_id, note)
+      const also  = saved.also_confirmed ?? 0
+      appToast.success(also > 0
+        ? `Vendor confirmation recorded on this report and ${also} other open report${also === 1 ? '' : 's'} about ${r.vendor_vehicle_plate ?? 'the same vehicle'}. They can now be resolved.`
+        : 'Vendor confirmation recorded. The report can now be resolved.', { action: 'report-vendor-fix', entityId: r.report_id })
       setVendorFixOf(null)
       await refreshAll()
     } catch (e) {
@@ -498,7 +501,7 @@ export default function ReportsView() {
         open={!!vendorFixOf}
         title="Vendor confirmed the vehicle is fixed?"
         description={vendorFixOf
-          ? `${vendorFixOf.vendor_vehicle_plate ?? 'The vendor vehicle'} has no record in Vehicle Management, so the vendor's word clears it. This is recorded under your name and unlocks Resolve.`
+          ? `${vendorFixOf.vendor_vehicle_plate ?? 'The vendor vehicle'} has no record in Vehicle Management, so the vendor's word clears it, on this report and any other open report about the same vehicle. This is recorded under your name and unlocks Resolve.`
           : undefined}
         remarksLabel="What the vendor confirmed"
         minRemarks={3}

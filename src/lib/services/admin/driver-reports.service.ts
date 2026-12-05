@@ -54,9 +54,10 @@ export async function setDriverReportStatus(
  * record, so the office records the vendor's word, which unlocks Resolve.
  * Company Administrator / Operations Manager only; refused (409) once recorded.
  */
-export async function confirmVendorFix(reportId: string, note: string): Promise<DriverReport> {
+/** The report, and how many other open reports on the same vendor vehicle the confirmation also cleared. */
+export async function confirmVendorFix(reportId: string, note: string): Promise<DriverReport & { also_confirmed?: number }> {
   await initCsrf()
-  const { data } = await authApi.patch<{ data: DriverReport }>(`${BASE}/${reportId}/vendor-fix`, { note: note.trim() })
+  const { data } = await authApi.patch<{ data: DriverReport & { also_confirmed?: number } }>(`${BASE}/${reportId}/vendor-fix`, { note: note.trim() })
   return data.data
 }
 
