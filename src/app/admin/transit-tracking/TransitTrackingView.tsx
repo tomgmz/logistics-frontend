@@ -9,6 +9,8 @@ import SearchIcon from '@mui/icons-material/Search'
 import RefreshIcon from '@mui/icons-material/Refresh'
 import CloseIcon from '@mui/icons-material/Close'
 import LocalShippingIcon from '@mui/icons-material/LocalShipping'
+import ListIcon from '@mui/icons-material/FormatListBulleted'
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 
 import { DirectionsRenderer } from '@/components/map/DirectionsRenderer'
 import { DetailsPanelContent } from '@/components/map/DetailsPanelContent'
@@ -267,6 +269,9 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
   const [search,        setSearch]        = useState('')
   const [activeFilter,  setActiveFilter]  = useState<StatusFilter>('all')
   const [detailOpen,    setDetailOpen]    = useState(true)
+  // Phones only: the list is a full-screen sheet over the map, opened from the
+  // "Bookings" button. On lg+ it is always the left column.
+  const [listOpen,      setListOpen]      = useState(false)
   const [totalDuration, setTotalDuration] = useState(0)
   const [mapMode,       setMapMode]       = useState<MapMode>('all')
   const [following,     setFollowing]     = useState(true)
@@ -313,6 +318,7 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
 
   const selectBooking = useCallback((bookingId: string) => {
     if (selectedId === bookingId) return
+    setListOpen(false)
     rmSelect(bookingId)
     setTotalDuration(0)
     setDetailOpen(true)
@@ -487,8 +493,24 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
         {/* No header bar over the map (status badge dropped, as on RouteMap) and
             no Refresh: the list follows live:bookings (trips, stops and
             drop-offs signal it too since 20261030000000). */}
-        <div className="flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden">
-          <aside className="w-full lg:w-[300px] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/[0.07] bg-[var(--color-bg)] min-h-0 max-h-[42dvh] lg:max-h-none">
+        <div className="flex flex-1 min-h-0 flex-col lg:flex-row overflow-hidden relative">
+          {/* Phones: a full-screen sheet over the map, shown from the
+              "Bookings" button, so the map keeps the whole screen. lg+: the
+              left column, always shown. */}
+          <aside
+            className={`${listOpen ? 'flex' : 'hidden'} lg:flex absolute inset-0 z-30 lg:static lg:z-auto w-full lg:w-[300px] shrink-0 flex-col lg:border-r border-white/[0.07] bg-[var(--color-bg)] min-h-0`}
+          >
+            <div className="lg:hidden flex items-center justify-between px-3 pt-3 flex-shrink-0">
+              <span className="text-white text-sm font-bold">Bookings</span>
+              <button
+                type="button"
+                onClick={() => setListOpen(false)}
+                className="w-8 h-8 rounded-full border border-white/10 flex items-center justify-center text-white/60 hover:bg-white/5"
+                aria-label="Hide bookings"
+              >
+                <CloseIcon sx={{ fontSize: 16 }} />
+              </button>
+            </div>
             {/* Same search + "Status: …" picker as the client's tracking map
                 (user 2026-11-14). Status words stay Alegreya Sans SC. */}
             <div className="px-3 pt-3 pb-2 flex-shrink-0">
@@ -560,8 +582,19 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
           </aside>
 
           <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden relative">
-            <div className="flex-1 min-h-[280px] lg:min-h-0 relative bg-black">
+            <div className="flex-1 min-h-0 relative bg-black">
               {mapInner}
+
+              <button
+                type="button"
+                onClick={() => setListOpen(true)}
+                className="lg:hidden absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-[11px] font-bold text-white/80 shadow-lg"
+                style={{ background: 'var(--color-bg)' }}
+                aria-label="Show bookings"
+              >
+                <ListIcon sx={{ fontSize: 14 }} />
+                Bookings ({filteredList.length})
+              </button>
 
               <div
                 className="absolute top-3 left-3 z-10 flex rounded-lg border border-white/10 overflow-hidden shadow-lg"
@@ -570,9 +603,9 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
                 aria-label="What the map shows"
               >
                 {([
-                  { mode: 'all',    label: `All vehicles (${fleet.trucks.length})`, disabled: false },
-                  { mode: 'single', label: 'Selected booking',                       disabled: !selectedId },
-                ] as const).map(({ mode, label, disabled }) => {
+                  { mode: 'all',    label: `All vehicles (${fleet.trucks.length})`, short: `All (${fleet.trucks.length})`, disabled: false },
+                  { mode: 'single', label: 'Selected booking',                       short: 'Selected',                    disabled: !selectedId },
+                ] as const).map(({ mode, label, short, disabled }) => {
                   const active = (mode === 'single') === showSingle
                   return (
                     <Tip label={disabled ? 'Select a booking from the list or a truck on the map' : undefined} key={mode}><button
@@ -586,7 +619,9 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
                         color:      active ? 'var(--color-cyan)' : 'rgba(255,255,255,0.6)',
                       }}
                     >
-                      {label}
+                      {/* Short words on phones, so it fits beside "Bookings". */}
+                      <span className="sm:hidden">{short}</span>
+                      <span className="hidden sm:inline">{label}</span>
                     </button></Tip>
                   )
                 })}
@@ -626,9 +661,23 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
                     animate={{ x: 0, opacity: 1 }}
                     exit={{ x: 24, opacity: 0 }}
                     transition={{ type: 'spring', damping: 26, stiffness: 220 }}
-                    className="w-full lg:w-[min(440px,100%)] lg:absolute lg:top-3 lg:right-3 lg:bottom-3 z-10 flex flex-col rounded-2xl border border-white/[0.08] shadow-2xl overflow-hidden"
+                    // Phones: a bottom sheet over the map (at most 60% of it),
+                    // hidden with the bar's button. lg+: the right-hand card.
+                    className="absolute inset-x-0 bottom-0 max-h-[60%] lg:max-h-none lg:inset-x-auto lg:w-[min(440px,100%)] lg:top-3 lg:right-3 lg:bottom-3 z-20 lg:z-10 flex flex-col rounded-t-2xl lg:rounded-2xl border border-white/[0.08] shadow-2xl overflow-hidden"
                     style={{ background: 'var(--color-surface)' }}
                   >
+                    <div className="lg:hidden flex items-center justify-between px-3 py-2 border-b border-white/[0.07] flex-shrink-0">
+                      <span className="text-white/70 text-[12px] font-bold">Booking details</span>
+                      <button
+                        type="button"
+                        onClick={() => setDetailOpen(false)}
+                        className="flex items-center gap-1 rounded-full border border-white/10 px-2.5 py-1 text-[11px] font-bold text-white/60 hover:bg-white/5"
+                        aria-label="Hide details"
+                      >
+                        <KeyboardArrowDownIcon sx={{ fontSize: 16 }} />
+                        Hide
+                      </button>
+                    </div>
                     <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin scrollbar-thumb-white/10">
                       {detailPanel}
                     </div>
@@ -641,7 +690,7 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
               <button
                 type="button"
                 onClick={() => setDetailOpen(true)}
-                className="absolute bottom-3 right-3 z-20 rounded-full border border-[var(--color-cyan)]/40 bg-black/80 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[var(--color-cyan)] shadow-lg lg:hidden"
+                className="absolute bottom-3 right-3 z-20 rounded-full border border-[var(--color-cyan)]/40 bg-black/80 px-4 py-2 text-xs font-bold uppercase tracking-wider text-[var(--color-cyan)] shadow-lg"
               >
                 Details
               </button>
