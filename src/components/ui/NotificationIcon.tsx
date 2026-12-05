@@ -190,7 +190,7 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
     dropoff_order_later:        "Drop-off later than planned",
     delivery_delayed_staff:     "Delivery delayed",
     crew_roles_swapped:         "Main and second driver swapped",
-    breakdown_unhandled:        "Breakdown waiting for a decision",
+    breakdown_unhandled:        "Driver report waiting for a decision",
     late_confirmation:           "Late confirmation to check",
     late_confirmation_unhandled: "Late confirmation still waiting",
     stop_order_changed:         "Driver changed the drop-off order",

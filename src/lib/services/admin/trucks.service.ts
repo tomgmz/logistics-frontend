@@ -1,5 +1,5 @@
 import authApi, { initCsrf } from '../../api/auth.api'
-import type { Truck, TruckInspection, CreateTruckInput, UpdateTruckInput, CreateTruckModelInput,UpdateTruckModelInput, MaintenanceTruck, OdometerReading, TruckService } from '@/app/types/truck.types'
+import type { HeldReport, Truck, TruckInspection, CreateTruckInput, UpdateTruckInput, CreateTruckModelInput,UpdateTruckModelInput, MaintenanceTruck, OdometerReading, TruckService } from '@/app/types/truck.types'
 import type { BlowbagetsItems } from '@/lib/services/client/booking.service'
 import type { PagedResponse, PageRequest } from '@/lib/hooks/useServerTable'
 import type { TruckModel } from '@/app/types/truck-model'
@@ -69,9 +69,10 @@ export interface FlaggedBooking {
 export async function adminUpdateTruck(
   truckId: string,
   body: UpdateTruckInput,
-): Promise<Truck & { flagged_booking?: FlaggedBooking | null }> {
+): Promise<Truck & { flagged_booking?: FlaggedBooking | null; reports_to_resolve?: HeldReport[] }> {
   await initCsrf()
-  const { data } = await authApi.patch<{ data: Truck & { flagged_booking?: FlaggedBooking | null } }>(`${ADMIN}/trucks/${truckId}`, body)
+  // reports_to_resolve: back in service with breakdown/accident reports still open (fix 3B).
+  const { data } = await authApi.patch<{ data: Truck & { flagged_booking?: FlaggedBooking | null; reports_to_resolve?: HeldReport[] } }>(`${ADMIN}/trucks/${truckId}`, body)
   return data.data
 }
 
@@ -108,9 +109,9 @@ export async function adminFetchTruckInspections(truckId: string): Promise<Truck
 export async function adminRecordTruckInspection(
   truckId: string,
   body: { items: BlowbagetsItems; notes?: string | null },
-): Promise<TruckInspection> {
+): Promise<TruckInspection & { reports_to_resolve?: HeldReport[] }> {
   await initCsrf()
-  const { data } = await authApi.post<{ data: TruckInspection }>(`${ADMIN}/trucks/${truckId}/inspections`, body)
+  const { data } = await authApi.post<{ data: TruckInspection & { reports_to_resolve?: HeldReport[] } }>(`${ADMIN}/trucks/${truckId}/inspections`, body)
   return data.data
 }
 

@@ -16,6 +16,7 @@ import { useRecordLock } from '@/lib/hooks/useRecordLock'
 import RecordLockBanner from '@/components/ui/RecordLockBanner'
 import ReusableModal from '@/components/layout/ReusableModal'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
+import { useResolveHeldReports } from './ResolveHeldReports'
 
 /**
  * The fleet manager's BLOWBAGETS inspection of one vehicle.
@@ -88,6 +89,8 @@ export default function BlowbagetsInspectionModal({
     return () => { cancelled = true }
   }, [truck?.truck_id])
 
+  const heldReports = useResolveHeldReports()
+
   const submit = async () => {
     if (!truck) return
     setBusy(true)
@@ -99,6 +102,8 @@ export default function BlowbagetsInspectionModal({
       setHistory((prev) => [inspection, ...prev])
       setConfirmOpen(false)
       onRecorded(inspection)
+      // Back in service with breakdown/accident reports still open: offer to close them (3B).
+      heldReports.offer(truck.plate_number, inspection.reports_to_resolve)
       appToast.success(
         inspection.passed
           ? `${truck.plate_number} passed — the Operations Manager can now assign it.`
@@ -127,6 +132,7 @@ export default function BlowbagetsInspectionModal({
   return (
     <>
     {guard.modal}
+    {heldReports.modal}
     <ReusableModal
       open={!!truck && confirmOpen}
       title={willPass ? 'Approve vehicle?' : 'Record failed inspection?'}
@@ -189,7 +195,7 @@ export default function BlowbagetsInspectionModal({
               <div className="flex items-center justify-between">
                 <p className="text-[11px] text-white/45 leading-snug pr-3">
                   Tick every item you physically inspected and found sound. Anything left unticked
-                  records a fault and blocks the vehicle from being assigned. Self is the driver's,
+                  records a fault and blocks the vehicle from being assigned. Self is the driver&apos;s,
                   confirmed in the app when they start navigation.
                 </p>
                 <span

@@ -29,7 +29,7 @@ import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
 import Pagination from '@/components/ui/Pagination'
 import { appToast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
-import { ModelThumb, TABLE_TAG, resolveModelImageUrl } from './vehicle-ui'
+import { ModelThumb, TABLE_TAG, breakdownLabel, resolveModelImageUrl } from './vehicle-ui'
 import { useServerTable } from '@/lib/hooks/useServerTable'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { TruncatedText } from '@/components/ui/TruncatedText'
@@ -151,12 +151,13 @@ function detailsOf(t: MaintenanceTruck, reason: MaintenanceReason): string {
     case 'failed_inspection':
       details = failedItems(t).length ? `Failed: ${failedItems(t).join(', ')}` : 'Latest inspection failed'
       break
-    case 'under_maintenance':
-      details = t.maintenance_reason === 'breakdown'
-        ? `${t.maintenance_booking_ref ? `Broke down on ${t.maintenance_booking_ref}` : 'Broke down on a delivery'}` +
-          `${t.maintenance_note ? `: ${t.maintenance_note}` : ''} — a passing inspection returns it`
+    case 'under_maintenance': {
+      const held = breakdownLabel(t)
+      details = held
+        ? `${held}${t.maintenance_note ? `: ${t.maintenance_note}` : ''} — a passing inspection returns it`
         : 'Out of service — a passing inspection returns it'
       break
+    }
     case 'service_overdue':
     case 'service_due_soon':
       details = svc ? `Due ${fmtDay(svc.due_date)} or at ${fmtKm(svc.due_km)} · now ${fmtKm(t.odometer_km)}` : ''

@@ -122,7 +122,9 @@ function DetailContent({ report, banner }: { report: DriverReport; banner?: Reac
         <Row label="Vehicle">
           {report.trucks
             ? <><span className="font-mono">{report.trucks.plate_number}</span>{report.trucks.truck_models?.name ? <span className="block text-[11px] text-white/40">{report.trucks.truck_models.name}</span> : null}</>
-            : <span className="text-white/35">Not on a vehicle</span>}
+            : report.vendor_vehicle_plate
+              ? <><span className="font-mono">{report.vendor_vehicle_plate}</span><span className="block text-[11px] text-white/40">Vendor-supplied</span></>
+              : <span className="text-white/35">Not on a vehicle</span>}
         </Row>
         <Row label="Booking">
           {report.bookings?.reference_number ?? (report.booking_id ? report.bookings?.origin ?? 'Linked booking' : <span className="text-white/35">None</span>)}
@@ -210,7 +212,7 @@ function DetailContent({ report, banner }: { report: DriverReport; banner?: Reac
         </div>
       )}
 
-      {(report.acknowledged_at || report.resolved_at) && (
+      {(report.acknowledged_at || report.resolved_at || report.vendor_fix_confirmed_at) && (
         <div className="rounded-xl border border-white/[0.08] bg-black/20 px-3">
           {report.acknowledged_at && (
             <Row label="Acknowledged">
@@ -222,6 +224,13 @@ function DetailContent({ report, banner }: { report: DriverReport; banner?: Reac
             <Row label="Resolved">
               {fmtWhen(report.resolved_at)}
               {personName(report.resolver) && <span className="block text-[11px] text-white/40">by {personName(report.resolver)}</span>}
+            </Row>
+          )}
+          {report.vendor_fix_confirmed_at && (
+            <Row label="Vendor confirmed fixed">
+              {fmtWhen(report.vendor_fix_confirmed_at)}
+              {report.vehicle_clearance?.vendor_fix?.confirmed_by && <span className="block text-[11px] text-white/40">recorded by {report.vehicle_clearance.vendor_fix.confirmed_by}</span>}
+              {report.vendor_fix_note && <span className="block text-[12px] text-white/60 mt-0.5">{report.vendor_fix_note}</span>}
             </Row>
           )}
           {report.resolution_note && <Row label="Resolution">{report.resolution_note}</Row>}

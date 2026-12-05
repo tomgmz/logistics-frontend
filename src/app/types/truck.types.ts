@@ -37,9 +37,9 @@ export interface Truck {
   model_name:   string | null
   truck_model?: TruckModel | null
   status:       'available' | 'recheck_due' | 'in_use' | 'under_maintenance' | 'inactive' | 'archived'
-  // Why it is Under Maintenance, when the system put it there: 'breakdown' (a
-  // vehicle_breakdown report the trip couldn't continue from). Cleared with the hold.
-  maintenance_reason?:      'breakdown' | null
+  // Why it is Under Maintenance, when the system put it there: 'breakdown' or
+  // 'accident' (a driver report the trip couldn't continue from). Cleared with the hold.
+  maintenance_reason?:      'breakdown' | 'accident' | null
   maintenance_since?:       string | null
   maintenance_booking_ref?: string | null
   maintenance_note?:        string | null
@@ -276,4 +276,12 @@ export interface UpdateTruckModelInput {
   max_weight_kg?:      number | null
   max_length_cm?:      number | null
   image_url?:          string | null
+}
+
+/** An open breakdown/accident report on a vehicle that just went back in service (fix 3B). */
+export interface HeldReport {
+  report_id:     string
+  incident_type: string | null
+  booking_ref:   string | null
+  created_at:    string
 }

@@ -120,7 +120,7 @@ const SYSTEM_SOURCE_LABEL: Record<string, string> = {
   'auth.moduleAccess':             'Module access check',
   'rate-limit.authLimiter':        'Sign-in rate limit',
   'webauthn.service':              'Passkeys',
-  'breakdown.scheduler':           'Breakdown reminders',
+  'breakdown.scheduler':           'Driver report reminders',
   'late-confirmation.scheduler':   'Late confirmation reminders',
   'completion.scheduler':          'Delivery auto-completion',
   'contract-expiry.scheduler':     'Contract expiry reminders',

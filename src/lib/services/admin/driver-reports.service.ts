@@ -50,6 +50,17 @@ export async function setDriverReportStatus(
 }
 
 /**
+ * "Vendor confirmed the vehicle is fixed": a vendor's vehicle has no fleet
+ * record, so the office records the vendor's word, which unlocks Resolve.
+ * Company Administrator / Operations Manager only; refused (409) once recorded.
+ */
+export async function confirmVendorFix(reportId: string, note: string): Promise<DriverReport> {
+  await initCsrf()
+  const { data } = await authApi.patch<{ data: DriverReport }>(`${BASE}/${reportId}/vendor-fix`, { note: note.trim() })
+  return data.data
+}
+
+/**
  * Name what an "Unspecified Emergency" was. Company Administrator / Operations
  * Manager only; refused (409) once a report has a type. Classifying it as a
  * breakdown or accident brings it into the fleet manager's view.

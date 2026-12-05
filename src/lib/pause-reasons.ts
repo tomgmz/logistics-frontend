@@ -7,6 +7,7 @@
 export type PauseReason =
   | 'weather'
   | 'vehicle_breakdown'
+  | 'accident'
   | 'pickup_closed'
   | 'dropoff_closed'
   | 'road_closed'
@@ -15,6 +16,7 @@ export type PauseReason =
 export const PAUSE_REASON_LABEL: Record<PauseReason, string> = {
   weather:           'Bad weather',
   vehicle_breakdown: 'Vehicle breakdown',
+  accident:          'Accident',
   pickup_closed:     'Pickup point closed',
   dropoff_closed:    'Drop-off point closed',
   road_closed:       'Road closed',

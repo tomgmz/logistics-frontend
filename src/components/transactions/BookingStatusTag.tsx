@@ -83,6 +83,14 @@ export interface SubTag {
   hint:  string
 }
 
+/** A driver report's incident type, as a tag label and in a sentence. */
+const REPORT_KIND: Record<string, { label: string; phrase: string }> = {
+  vehicle_breakdown: { label: 'Breakdown',        phrase: 'a breakdown' },
+  accident:          { label: 'Accident',         phrase: 'an accident' },
+  health_emergency:  { label: 'Health Emergency', phrase: 'a health emergency' },
+  security_threat:   { label: 'Security Threat',  phrase: 'a security threat' },
+}
+
 const RED    = PALETTE.red
 const ORANGE = PALETTE.orange
 const YELLOW = PALETTE.yellow
@@ -98,9 +106,23 @@ export function subTagsOf(b: Record<string, unknown>, { staff = false }: { staff
   const status   = norm(b.status)
   const pausedAt = b.paused_at as string | null | undefined
 
-  if (staff && b.breakdown_reported_at && !pausedAt && status === 'in_transit') {
-    tags.push({ key: 'breakdown', label: 'Breakdown · needs decision', color: RED,
-      hint: 'The driver reported a breakdown: pause the delivery or close it' })
+  const needsDecision = staff && !!b.breakdown_reported_at && !pausedAt && status === 'in_transit'
+  if (needsDecision) {
+    // Which report raised it; a flag from before breakdown_kind existed reads as a breakdown.
+    const kind = REPORT_KIND[String(b.breakdown_kind ?? '')] ?? REPORT_KIND.vehicle_breakdown
+    tags.push({ key: 'breakdown', label: `${kind.label} · needs decision`, color: RED,
+      hint: `The driver reported ${kind.phrase} and the trip can't continue: pause the delivery or close it` })
+  }
+  // The driver's open report(s), staff only (fix 2B; "Problem Reported" is the
+  // client's own complaint and stays separate). Until the report is resolved,
+  // whatever the booking's status, so an unhandled report stays in sight; not
+  // repeated while the needs-decision tag above says the same thing.
+  const driverReport = b.driver_report_open as { count?: number; incident_type?: string | null; note?: string | null } | null | undefined
+  if (staff && driverReport && (driverReport.count ?? 0) > 0 && !needsDecision) {
+    const kind  = REPORT_KIND[String(driverReport.incident_type ?? '')]
+    const more  = (driverReport.count ?? 1) > 1 ? ` (${driverReport.count} open reports)` : ''
+    tags.push({ key: 'driver_report', label: 'Driver Reported', color: ORANGE,
+      hint: `The driver reported ${kind?.phrase ?? 'an emergency'}${driverReport.note ? `: ${driverReport.note}` : ''}${more}. Open in Reports until resolved.` })
   }
   if (isPartlyFailed(b)) {
     const dests  = Array.isArray(b.booking_destinations) ? b.booking_destinations as Array<{ status?: string | null }> : []

@@ -23,6 +23,21 @@ interface PersonName {
   last_name:  string | null
 }
 
+/**
+ * A breakdown/accident report that stopped the trip can't be resolved until its
+ * vehicle is cleared (server: report-clearance.service): a fleet vehicle back in
+ * service, or a vendor vehicle replaced or confirmed fixed by the vendor.
+ */
+export interface VehicleClearance {
+  blocked:  boolean
+  kind:     'fleet' | 'vendor'
+  plate:    string | null
+  truck_id: string | null
+  message:  string | null
+  replaced?: boolean
+  vendor_fix?: { confirmed_at: string; confirmed_by: string | null; note: string | null } | null
+}
+
 export interface DriverReport {
   report_id:  string
   driver_id:  string
@@ -56,6 +71,13 @@ export interface DriverReport {
   resolved_by:     string | null
   resolved_at:     string | null
   resolution_note: string | null
+
+  /** The vendor-supplied vehicle the report was about (no fleet record). */
+  vendor_vehicle_plate?:    string | null
+  vendor_fix_confirmed_at?: string | null
+  vendor_fix_note?:         string | null
+  /** Staff reads: whether the vehicle is cleared, so Resolve is open. Null when no clearance is needed. */
+  vehicle_clearance?: VehicleClearance | null
 
   created_at: string
   updated_at: string

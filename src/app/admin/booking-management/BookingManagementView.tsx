@@ -244,6 +244,14 @@ const OUT_OF_SERVICE_WORDS: Record<string, string> = {
   under_maintenance: 'Under Maintenance',
   inactive:          'Inactive',
   archived:          'Archived',
+  // A vendor vehicle held by the driver's open "can't continue" report (fix 2F).
+  vendor_hold:       "not cleared after the driver's report",
+}
+
+/** The vendor vehicle an open driver report still holds, from a staff booking read; null otherwise. */
+function vendorHoldOf(b: Record<string, unknown> | null | undefined): { plate: string; status: string } | null {
+  const hold = b?.vendor_vehicle_hold as { plate?: string } | null | undefined
+  return hold?.plate ? { plate: hold.plate, status: 'vendor_hold' } : null
 }
 
 /** List badge: the vehicle on this booking was taken out of service. */
@@ -273,10 +281,14 @@ function VehiclePulledBanner({
     >
       <AlertTriangle size={14} className="shrink-0 mt-0.5" />
       <span>
-        <b>{plate}</b> was marked <b>{OUT_OF_SERVICE_WORDS[status] ?? status}</b> by the Fleet Manager.{' '}
-        {onTheRoad
-          ? 'It is already on the road — decide whether to send a replacement vehicle.'
-          : 'Choose another vehicle. The driver cannot load it until you do.'}
+        {status === 'vendor_hold'
+          ? <>The driver reported vendor vehicle <b>{plate}</b> unable to continue. Replace the vehicle, or record the vendor&apos;s confirmation that it is fixed in Reports.</>
+          : <>
+            <b>{plate}</b> was marked <b>{OUT_OF_SERVICE_WORDS[status] ?? status}</b> by the Fleet Manager.{' '}
+            {onTheRoad
+              ? 'It is already on the road — decide whether to send a replacement vehicle.'
+              : 'Choose another vehicle. The driver cannot load it until you do.'}
+          </>}
       </span>
     </div>
   )
@@ -2372,8 +2384,8 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                               {/* Status-type badges keep the small-caps face. */}
                               <div className="font-[family-name:var(--font-alegreya-sc)]">
                                 {showAfterHours(r.status, r.created_at) && <AfterHoursBadge />}
-                                {pulledByBooking.get(r.booking_id) && (
-                                  <VehiclePulledBadge {...pulledByBooking.get(r.booking_id)!} />
+                                {(pulledByBooking.get(r.booking_id) ?? vendorHoldOf(r.raw)) && (
+                                  <VehiclePulledBadge {...(pulledByBooking.get(r.booking_id) ?? vendorHoldOf(r.raw))!} />
                                 )}
                               </div>
                             </td>
@@ -2668,9 +2680,9 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
 
                         {/* The vehicle was pulled after it was assigned. Shown at every
                             stage and to every role, not only inside the crew panel. */}
-                        {pulledByBooking.get(detail.booking_id) && (
+                        {(pulledByBooking.get(detail.booking_id) ?? vendorHoldOf(detail as unknown as Record<string, unknown>)) && (
                           <VehiclePulledBanner
-                            {...pulledByBooking.get(detail.booking_id)!}
+                            {...(pulledByBooking.get(detail.booking_id) ?? vendorHoldOf(detail as unknown as Record<string, unknown>))!}
                             onTheRoad={stage !== 'assigned'}
                           />
                         )}
@@ -2685,14 +2697,15 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                           </div>
                         ))}
 
-                        {/* A breakdown the driver reported, waiting for the office: pause
+                        {/* A breakdown or accident the driver reported, waiting for the office: pause
                             it (note pre-filled) or close it if the truck moves on. */}
                         {(() => {
-                          const bd = detail as { breakdown_reported_at?: string | null; breakdown_note?: string | null; paused_at?: string | null }
+                          const bd = detail as { breakdown_reported_at?: string | null; breakdown_kind?: string | null; breakdown_note?: string | null; paused_at?: string | null }
                           return bd.breakdown_reported_at && !bd.paused_at && stage === 'in_transit' ? (
                             <BreakdownPanel
                               bookingId={detail.booking_id}
                               reportedAt={bd.breakdown_reported_at}
+                              kind={bd.breakdown_kind ?? null}
                               note={bd.breakdown_note ?? null}
                               canAct={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
                               allowed={canEdit}

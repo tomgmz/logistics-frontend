@@ -67,6 +67,7 @@ import {
 } from './maintenance-ui'
 import { useRecordLock, useRecordLocks } from '@/lib/hooks/useRecordLock'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
+import { useResolveHeldReports } from './ResolveHeldReports'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import RecordLockBanner, { RecordLockBadge } from '@/components/ui/RecordLockBanner'
 import RowActionMenu, { type RowAction } from '@/components/ui/RowActionMenu'
@@ -701,6 +702,8 @@ export default function VehicleManagementView({ archive }: {
   // Closing the vehicle form with changes asks first (user 2026-11-27).
   const formDirty = !!modalMode && (!formsEqual(form, originalForm) || !!createOdoPhoto || pairOnCreate)
   const formGuard = useFormGuard(formDirty)
+  // Back in service with breakdown/accident reports still open: offer to close them (3B).
+  const heldReports = useResolveHeldReports()
   const requestCloseModal = () => formGuard.requestClose(closeModal)
 
   /**
@@ -848,6 +851,7 @@ export default function VehicleManagementView({ archive }: {
         const flagged = flaggedBookingNotice(saved?.plate_number ?? 'The vehicle', saved?.flagged_booking)
         if (flagged) appToast.warn(flagged, { action: 'truck-save', entityId: editingId })
         else appToast.success('Vehicle updated.', { action: 'truck-save', entityId: editingId })
+        heldReports.offer(saved?.plate_number ?? 'The vehicle', saved?.reports_to_resolve)
       }
       setConfirmKind(null)
       closeModal()
@@ -1299,6 +1303,7 @@ export default function VehicleManagementView({ archive }: {
       />
 
       {formGuard.modal}
+      {heldReports.modal}
 
       {/* Create / Edit vehicle modal */}
       <AnimatePresence>

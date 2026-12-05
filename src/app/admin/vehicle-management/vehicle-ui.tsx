@@ -109,10 +109,11 @@ export function kgToTons(kg: number | null | undefined): string {
   return parseFloat(tons.toFixed(3)).toString()
 }
 
-/** "Broke down on BK-…" for a vehicle the system put on hold after a breakdown; null otherwise. */
+/** "Broke down on BK-…" / "Accident on BK-…" for a vehicle the system put on hold after a driver's report; null otherwise. */
 export function breakdownLabel(t: Pick<Truck, 'status' | 'maintenance_reason' | 'maintenance_booking_ref'>): string | null {
-  if (t.status !== 'under_maintenance' || t.maintenance_reason !== 'breakdown') return null
-  return t.maintenance_booking_ref ? `Broke down on ${t.maintenance_booking_ref}` : 'Broke down on a delivery'
+  if (t.status !== 'under_maintenance' || !t.maintenance_reason) return null
+  const what = t.maintenance_reason === 'accident' ? 'Accident' : 'Broke down'
+  return t.maintenance_booking_ref ? `${what} on ${t.maintenance_booking_ref}` : `${what} on a delivery`
 }
 
 /** Where the booking stands, in words, for the vehicle's "On BK-…" note. */

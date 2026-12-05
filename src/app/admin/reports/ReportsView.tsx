@@ -2,7 +2,8 @@
 
 import TableEmptyState from '@/components/ui/TableEmptyState'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { unmaskId, useTidyIdParam } from '@/lib/masked-id'
 import { Siren, ChevronRight } from 'lucide-react'
 
@@ -11,7 +12,10 @@ import {
   fetchDriverReport,
   setDriverReportStatus,
   classifyDriverReport,
+  confirmVendorFix,
 } from '@/lib/services/admin/driver-reports.service'
+import { canViewModule } from '@/lib/permissions'
+import { PALETTE } from '@/lib/palette'
 import {
   incidentLabel,
   isUrgentReport,
@@ -102,6 +106,7 @@ export default function ReportsView() {
   const [resolveOf,   setResolveOf]   = useState<DriverReport | null>(null)
   const [classifyOf,  setClassifyOf]  = useState<DriverReport | null>(null)
   const [classifyAs,  setClassifyAs]  = useState<IncidentType | ''>('')
+  const [vendorFixOf, setVendorFixOf] = useState<DriverReport | null>(null)
   const [busy,        setBusy]        = useState(false)
 
   // Reports tier: Read Only viewers see the buttons, disabled.
@@ -109,6 +114,10 @@ export default function ReportsView() {
   // The fleet manager sees vehicle reports only and never classifies.
   const isFleet     = useAuthStore((s) => s.user?.role) === 'fleet_manager'
   const canClassify = !isFleet
+  // "Open in Vehicle Management" from a report whose vehicle isn't cleared yet.
+  const user        = useAuthStore((s) => s.user)
+  const portal      = usePathname()?.split('/')[1] ?? 'admin'
+  const canOpenFleet = canViewModule(user, 'vehicle-management')
   const typeOptions = isFleet ? VEHICLE_INCIDENTS : (Object.keys(INCIDENT_LABELS) as IncidentType[])
 
   // Server-side pages: the server filters, searches and counts the tabs, and
@@ -230,10 +239,45 @@ export default function ReportsView() {
     }
   }
 
+  async function applyVendorFix(note: string) {
+    if (!vendorFixOf) return
+    const r = vendorFixOf
+    setBusy(true)
+    try {
+      await confirmVendorFix(r.report_id, note)
+      appToast.success('Vendor confirmation recorded. The report can now be resolved.', { action: 'report-vendor-fix', entityId: r.report_id })
+      setVendorFixOf(null)
+      await refreshAll()
+    } catch (e) {
+      appToast.error(getApiErrorMessage(e, 'Request failed. Please try again.'), { action: 'report-vendor-fix', entityId: r.report_id })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function openClassify(r: DriverReport) {
     setClassifyAs('')
     setClassifyOf(r)
   }
+
+  // A breakdown/accident that stopped the trip: Resolve waits for the vehicle (fixes 3A, 3F).
+  const clearance = viewReport && viewReport.status !== 'resolved' ? viewReport.vehicle_clearance ?? null : null
+  const resolveBlocked = !!clearance?.blocked
+  const clearanceNotice = clearance?.blocked ? (
+    <div className="rounded-xl border px-3.5 py-3 flex flex-col gap-2" style={{ borderColor: `${PALETTE.orange}88`, background: `${PALETTE.orange}14` }}>
+      <p className="text-sm font-bold" style={{ color: PALETTE.orange }}>Vehicle not cleared yet</p>
+      <p className="text-[13px] text-white/80">{clearance.message}</p>
+      <p className="text-[11px] text-white/45">The report can be resolved once this is done.</p>
+      {clearance.kind === 'fleet' && canOpenFleet && (
+        <Link
+          href={`/${portal}/vehicle-management?tab=maintenance`}
+          className="self-start text-xs font-bold text-[var(--color-cyan)] underline underline-offset-2"
+        >
+          Open Vehicle Management
+        </Link>
+      )}
+    </div>
+  ) : null
 
   const detailActions = viewReport && (viewReport.status !== 'resolved' || (canClassify && !viewReport.incident_type)) ? (
     <>
@@ -260,9 +304,20 @@ export default function ReportsView() {
           Acknowledge
         </button>
       )}
+      {canClassify && clearance?.kind === 'vendor' && clearance.blocked && (
+        <button
+          type="button"
+          disabled={reportLock.readOnly}
+          onClick={() => setVendorFixOf(viewReport)}
+          {...writeAccess(canEdit)}
+          className="h-11 rounded-[10px] border text-base font-bold font-[family-name:var(--font-alegreya-sc)] disabled:opacity-40 disabled:cursor-not-allowed border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10"
+        >
+          Vendor Confirmed Fixed
+        </button>
+      )}
       <button
         type="button"
-        disabled={reportLock.readOnly}
+        disabled={reportLock.readOnly || resolveBlocked}
         onClick={() => setResolveOf(viewReport)}
         {...writeAccess(canEdit)}
         className="h-11 rounded-[10px] border text-base font-bold font-[family-name:var(--font-alegreya-sc)] disabled:opacity-40 disabled:cursor-not-allowed border-[var(--color-cyan)] bg-[rgba(77,249,237,0.19)] text-[var(--color-cyan)] [@media(hover:hover)]:hover:bg-[rgba(77,249,237,0.28)]"
@@ -363,7 +418,7 @@ export default function ReportsView() {
                         </div>
                       </td>
                       <td className="px-4 md:px-6 py-4">{reportDriverName(r)}</td>
-                      <td className="px-4 md:px-6 py-4 whitespace-nowrap font-mono">{r.trucks?.plate_number ?? <span className="text-[#818181] font-sans">—</span>}</td>
+                      <td className="px-4 md:px-6 py-4 whitespace-nowrap font-mono">{r.trucks?.plate_number ?? r.vendor_vehicle_plate ?? <span className="text-[#818181] font-sans">—</span>}</td>
                       <td className="px-4 md:px-6 py-4 whitespace-nowrap">{r.bookings?.reference_number ?? '—'}</td>
                       <td className="px-4 md:px-6 py-4 font-[family-name:var(--font-alegreya-sc)]"><ReportStatusBadge status={r.status} /></td>
                       <td className="px-4 md:px-6 py-4">
@@ -398,7 +453,7 @@ export default function ReportsView() {
       <DriverReportDetailPanel
         report={viewReport}
         onClose={() => setViewId(null)}
-        banner={<RecordLockBanner lock={reportLock} noun="report" />}
+        banner={<><RecordLockBanner lock={reportLock} noun="report" />{clearanceNotice}</>}
         actions={detailActions}
       />
       </div>
@@ -437,6 +492,24 @@ export default function ReportsView() {
         disableBackdropClose={busy}
         onCancel={() => { if (!busy) setResolveOf(null) }}
         onConfirm={(note) => { if (resolveOf) void applyStatus(resolveOf, 'resolved', note) }}
+      />
+
+      <RemarksModal
+        open={!!vendorFixOf}
+        title="Vendor confirmed the vehicle is fixed?"
+        description={vendorFixOf
+          ? `${vendorFixOf.vendor_vehicle_plate ?? 'The vendor vehicle'} has no record in Vehicle Management, so the vendor's word clears it. This is recorded under your name and unlocks Resolve.`
+          : undefined}
+        remarksLabel="What the vendor confirmed"
+        minRemarks={3}
+        tone="approve"
+        remarksPlaceholder="e.g. Vendor sent a photo of the repaired radiator and the mechanic's receipt."
+        confirmLabel={busy ? 'Saving…' : 'Record confirmation'}
+        cancelLabel="Cancel"
+        busy={busy}
+        disableBackdropClose={busy}
+        onCancel={() => { if (!busy) setVendorFixOf(null) }}
+        onConfirm={(note) => { void applyVendorFix(note) }}
       />
     </div>
   )
