@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useMemo } from 'react'
+import { bookingPlate } from '@/lib/booking-plate'
 import { APIProvider, Map, AdvancedMarker }  from '@vis.gl/react-google-maps'
 import { PH_RESTRICTION, PH_MIN_ZOOM } from '@/lib/philippines-map'
 import { OptimizedStop, OptimizeRouteResponse } from '@/app/types/maps/routemap.types'
@@ -351,6 +352,7 @@ export default function RouteMap({ initialBookingId }: { initialBookingId?: stri
           ageMs={live.ageMs}
           nextEta={live.nextEta}
           paused={!!bookingDetail?.paused_at}
+          caption={bookingPlate(bookingDetail)}
         />
       )}
       {showLiveRoute ? (

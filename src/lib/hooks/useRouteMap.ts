@@ -3,7 +3,9 @@
 import { useCallback, useMemo, useState } from 'react'
 import authApi, { initCsrf } from '@/lib/api/auth.api'
 import { useAuthStore } from '@/lib/store/auth.store'
-import { useApiQuery } from '@/lib/query/useApiQuery'
+import { useApiQuery, useAccountScope, scopedKey } from '@/lib/query/useApiQuery'
+import { queryClient } from '@/lib/query/client'
+import { useLiveIds } from '@/lib/hooks/useLiveTable'
 import { getApiErrorMessage } from '@/lib/api-error'
 import type { OptimizedStop, OptimizeRouteResponse, BookingDetail } from '@/app/types/maps/routemap.types'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
@@ -21,8 +23,10 @@ export function useRouteMap(initialSelectedId: string | null = null) {
   const user     = useAuthStore((s) => s.user)
   const clientId = user?.role === 'client' ? user.clients?.client_id ?? null : null
 
+  const scope   = useAccountScope()
+  const listKey = ['route-map', 'bookings', user?.role ?? '', clientId ?? '']
   const list = useApiQuery<BookingWithRelations[]>(
-    ['route-map', 'bookings', user?.role ?? '', clientId ?? ''],
+    listKey,
     async () => {
       if (user?.role === 'client') {
         if (!clientId) throw new Error('Client ID not found. Please log out and log in again.')
@@ -76,7 +80,33 @@ export function useRouteMap(initialSelectedId: string | null = null) {
   const listRefetch  = list.refetch
   const routeRefetch = route.refetch
 
-  const loadBookings = useCallback(() => { void listRefetch() }, [listRefetch])
+  // cancelRefetch: false — live:bookings is busy, and restarting the read on
+  // every signal kept a busy list from ever landing; one already on its way
+  // is let finish (it is followed by the next signal's read anyway).
+  const loadBookings = useCallback(() => { void listRefetch({ cancelRefetch: false }) }, [listRefetch])
+
+  // A driver reorder, load or drop-off (live:routes, id = booking_id): re-read
+  // only that booking and swap it into the list — one row, so the card follows
+  // in about a second instead of after a full re-read of every booking.
+  // Only bookings already in this list: a client never asks for another
+  // company's booking.
+  const listCacheKey = scopedKey(scope, listKey)
+  const listCacheKeyStr = JSON.stringify(listCacheKey)
+  useLiveIds(['live:routes'], (ids) => {
+    const key = JSON.parse(listCacheKeyStr) as unknown[]
+    const shown = new Set((queryClient.getQueryData<BookingWithRelations[]>(key) ?? []).map((b) => String(b.booking_id)))
+    ids.forEach((id) => {
+      if (!shown.has(id)) return
+      authApi.get(`/booking/${id}`)
+        .then((res) => {
+          const fresh = res.data?.data as BookingWithRelations | undefined
+          if (!fresh) return
+          queryClient.setQueryData<BookingWithRelations[]>(key, (old) =>
+            old?.map((b) => (String(b.booking_id) === id ? { ...b, ...fresh } : b)))
+        })
+        .catch(() => { /* the full re-read on live:bookings still follows */ })
+    })
+  }, { enabled: !!user, debounceMs: 150 })
   const select       = useCallback((id: string) => setSelectedId(id), [])
   const clear        = useCallback(() => setSelectedId(null), [])
   const reloadRoute  = useCallback(async () => {

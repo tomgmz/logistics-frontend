@@ -20,6 +20,7 @@ import { useRouteMap } from '@/lib/hooks/useRouteMap'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import type { OptimizedStop, OptimizeRouteResponse } from '@/app/types/maps/routemap.types'
 import { bookingRef } from '@/lib/booking'
+import { bookingPlate } from '@/lib/booking-plate'
 import { useLiveDriverPosition } from '@/lib/hooks/useLiveDriverPosition'
 import { LiveTruckMarker } from '@/components/map/LiveTruckMarker'
 import { useFleetPositions } from '@/lib/hooks/useFleetPositions'
@@ -61,23 +62,6 @@ function getEncodedPolyline(routeData: OptimizeRouteResponse | null): string | n
   return ext.encoded_polyline ?? ext.encodedPolyline ?? null
 }
 
-
-/**
- * The vehicle on the booking now: a vendor's typed plate off the delivery, or
- * the assigned fleet truck's. Follows crew changes live (deliveries and
- * truck_assignments both signal live:bookings).
- */
-function bookingPlate(booking: BookingWithRelations): string | null {
-  const b = booking as {
-    deliveries?: { is_vendor_supplied?: boolean | null; vendor_vehicle_plate?: string | null }[] | null
-    truck_assignments?: { trucks?: { plate_number?: string | null } | null }[] | null
-  }
-  const delivery = b.deliveries?.[0]
-  const plate = delivery?.is_vendor_supplied
-    ? delivery.vendor_vehicle_plate
-    : b.truck_assignments?.[0]?.trucks?.plate_number
-  return plate?.trim() || null
-}
 
 function TransitBookingRow({
   booking,
@@ -437,6 +421,11 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
                 ageMs={live.ageMs}
                 nextEta={live.nextEta}
                 paused={!!bookingDetail?.paused_at}
+                // The plate here too, as on the fleet view; the fleet row's
+                // plate covers a detail still loading.
+                caption={bookingPlate(bookingDetail)
+                  ?? fleet.trucks.find((t) => t.latest.booking_id === selectedId)?.latest.plate_number
+                  ?? null}
               />
             )}
             {showLiveRoute ? (
