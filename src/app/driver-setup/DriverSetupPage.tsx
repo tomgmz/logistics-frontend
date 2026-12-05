@@ -88,7 +88,7 @@ export default function DriverSetupPage() {
             </h1>
             <p className="text-white/40 text-[0.8rem] leading-relaxed">
               This link sets up quick sign-in in the 8338 Logistics app on your
-              phone, so you can unlock it with your fingerprint, face, or phone
+              phone, so you can unlock it with your fingerprint or phone
               PIN. Your password and emailed sign-in code keep working too.
             </p>
           </div>
