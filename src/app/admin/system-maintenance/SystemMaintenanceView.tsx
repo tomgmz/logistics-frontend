@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Plus, Tag, Layers, Package, Phone, Truck, Pencil, Trash2, X, Search } from 'lucide-react'
 import { appToast } from '@/lib/toast'
-import { getApiErrorMessage } from '@/lib/api-error'
+import { getApiErrorField, getApiErrorMessage } from '@/lib/api-error'
 import { systemMaintenanceService, type CatalogTab } from '@/lib/services/admin/system-maintenance.service'
 import { useModuleAccess } from '@/components/layout/ModuleAccess'
 import { useRecordLock, useRecordLocks } from '@/lib/hooks/useRecordLock'
@@ -33,7 +33,6 @@ import type {
   VehicleType,
 } from '@/lib/services/admin/system-maintenance.service'
 
-import RefreshButton from '@/components/ui/RefreshButton'
 import Pagination from '@/components/ui/Pagination'
 import { useServerTable } from '@/lib/hooks/useServerTable'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
@@ -163,6 +162,8 @@ export default function SystemMaintenanceView() {
   const [vTouched, setVTouched] = useState(false)
   // Which form has had Save pressed: its field errors then show under the fields, live.
   const [tried, setTried] = useState<Partial<Record<'h' | 'c' | 'p' | 'l', boolean>>>({})
+  // A value the server refused as already taken: shown under its field until it changes.
+  const [taken, setTaken] = useState<{ form: 'h' | 'c' | 'p'; field: string; value: string; message: string } | null>(null)
 
   const [editingPrefix, setEditingPrefix] = useState<LandlinePrefix | null>(null)
   const [editingType,   setEditingType]   = useState<VehicleType | null>(null)
@@ -266,6 +267,7 @@ export default function SystemMaintenanceView() {
     setEditingPrefix(null)
     setLForm(initLandline)
     setEditingType(null)
+    setTaken(null)
     setVForm(initVehicleType)
     setVTouched(false)
     setTried({})
@@ -290,19 +292,32 @@ export default function SystemMaintenanceView() {
   }
 
   // Field checks for the four catalogue forms, shown under each field.
+  const normValue = (v: string) => v.trim().toLowerCase()
+  const takenMsg = (form: 'h' | 'c' | 'p', field: string, value: string) =>
+    taken && taken.form === form && taken.field === field && taken.value === normValue(value) ? taken.message : undefined
+  // A 409 that names a field goes under that field; anything else is a toast.
+  function refused(e: unknown, form: 'h' | 'c' | 'p', values: Record<string, string>, fallback: string) {
+    const field = getApiErrorField(e)
+    if (field && field in values) {
+      setTaken({ form, field, value: normValue(values[field]), message: `${getApiErrorMessage(e)}.` })
+      setTried(t => ({ ...t, [form]: true }))
+      return
+    }
+    appToast.error(getApiErrorMessage(e) || fallback)
+  }
   const takenCommodity = commodities.find(c =>
     c.commodity_id !== editingCommodity?.commodity_id && c.name.trim().toLowerCase() === cForm.name.trim().toLowerCase())
   const hCheck = {
-    code: !hForm.code.trim() ? 'Enter a code.' : undefined,
-    name: !hForm.name.trim() ? 'Enter a name.' : undefined,
+    code: !hForm.code.trim() ? 'Enter a code.' : takenMsg('h', 'code', hForm.code),
+    name: !hForm.name.trim() ? 'Enter a name.' : takenMsg('h', 'name', hForm.name),
   }
   const cCheck = {
     name: !cForm.name.trim() ? 'Enter the commodity name.'
-      : takenCommodity ? `"${takenCommodity.name}" already exists.` : undefined,
+      : takenCommodity ? `"${takenCommodity.name}" already exists.` : takenMsg('c', 'name', cForm.name),
   }
   const pCheck = {
     commodity: !pForm.commodity_id ? 'Choose a commodity.' : undefined,
-    name:      !pForm.name.trim() ? 'Enter the product name.' : undefined,
+    name:      !pForm.name.trim() ? 'Enter the product name.' : takenMsg('p', 'name', `${pForm.commodity_id}|${pForm.name}`),
   }
   const lCheck = {
     prefix: !lForm.prefix.trim() ? 'Enter the prefix.'
@@ -353,7 +368,7 @@ export default function SystemMaintenanceView() {
         setTried({}); appToast.success(`Handling code ${updated.code} saved.`)
         closeSheet()
       } catch (e: unknown) {
-        appToast.error(getApiErrorMessage(e) || 'Failed to save handling code')
+        refused(e, 'h', { code: hForm.code, name: hForm.name }, 'Failed to save handling code')
       } finally {
         setSaving(false)
       }
@@ -373,7 +388,7 @@ export default function SystemMaintenanceView() {
       setSheetOpen(false)
       setTried({}); appToast.success(`Handling code ${created.code} added.`)
     } catch (e: unknown) {
-      appToast.error(getApiErrorMessage(e) || 'Failed to add handling code')
+      refused(e, 'h', { code: payload.code, name: payload.name }, 'Failed to add handling code')
     } finally {
       setSaving(false)
     }
@@ -393,7 +408,7 @@ export default function SystemMaintenanceView() {
         setTried({}); appToast.success(`Commodity "${updated.name}" saved.`)
         closeSheet()
       } catch (e: unknown) {
-        appToast.error(getApiErrorMessage(e) || 'Failed to save commodity')
+        refused(e, 'c', { name: cForm.name }, 'Failed to save commodity')
       } finally {
         setSaving(false)
       }
@@ -412,7 +427,7 @@ export default function SystemMaintenanceView() {
       setSheetOpen(false)
       setTried({}); appToast.success(`Commodity "${created.name}" added.`)
     } catch (e: unknown) {
-      appToast.error(getApiErrorMessage(e) || 'Failed to add commodity')
+      refused(e, 'c', { name: payload.name }, 'Failed to add commodity')
     } finally {
       setSaving(false)
     }
@@ -434,7 +449,7 @@ export default function SystemMaintenanceView() {
         setTried({}); appToast.success(`Product "${updated.name}" saved.`)
         closeSheet()
       } catch (e: unknown) {
-        appToast.error(getApiErrorMessage(e) || 'Failed to save product')
+        refused(e, 'p', { name: `${payload.commodity_id}|${payload.name}` }, 'Failed to save product')
       } finally {
         setSaving(false)
       }
@@ -454,7 +469,7 @@ export default function SystemMaintenanceView() {
       setSheetOpen(false)
       setTried({}); appToast.success(`Product "${created.name}" added.`)
     } catch (e: unknown) {
-      appToast.error(getApiErrorMessage(e) || 'Failed to add product')
+      refused(e, 'p', { name: `${payload.commodity_id}|${payload.name}` }, 'Failed to add product')
     } finally {
       setSaving(false)
     }
@@ -1149,23 +1164,20 @@ export default function SystemMaintenanceView() {
   return (
     <div className="flex flex-col min-h-0 h-[calc(100dvh-70px)] lg:h-[calc(100dvh-60px)] overflow-y-auto overflow-x-hidden lg:overflow-hidden bg-[var(--color-bg,#0d0d0d)]">
 
-      {/* header */}
-      <header className="shrink-0 border-b border-white/[0.07] px-4 py-3 flex items-center justify-between gap-3">
-        <div className="ml-auto flex shrink-0 items-center gap-2">
-          <RefreshButton onClick={() => void load()} />
-          {canCreate && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="lg:hidden inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold uppercase tracking-wide text-black"
-              style={{ background: '#4DF9ED' }}
-            >
-              <Plus size={15} />
-              <span>Add<span className="hidden sm:inline"> {activeTab.singular.toLowerCase()}</span></span>
-            </button>
-          )}
-        </div>
-      </header>
+      {/* header: phone/tablet only, holds the Add button (desktop has it in the panel) */}
+      {canCreate && (
+        <header className="lg:hidden shrink-0 border-b border-white/[0.07] px-4 py-3 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 text-xs font-bold uppercase tracking-wide text-black"
+            style={{ background: '#4DF9ED' }}
+          >
+            <Plus size={15} />
+            <span>Add<span className="hidden sm:inline"> {activeTab.singular.toLowerCase()}</span></span>
+          </button>
+        </header>
+      )}
 
       {/* tab bar: scrolls sideways on a phone */}
       <div role="tablist" aria-label="System Maintenance sections" className="shrink-0 flex gap-1 border-b border-white/[0.07] px-2 sm:px-4 pt-2 overflow-x-auto overscroll-x-contain">

@@ -588,6 +588,7 @@ export default function TruckModelsTab({ canCreate, canEdit, canDelete, archive 
 
                 {/* Image upload */}
                 <div className="flex flex-col gap-1">
+                  <span className="text-[11px] font-bold uppercase text-white/40">Model image</span>
                   <div
                     className="relative flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed cursor-pointer transition-colors overflow-hidden"
                     style={{

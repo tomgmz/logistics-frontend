@@ -1,6 +1,8 @@
 interface ApiErrorBody {
   status?: string
   message?: string
+  /** The form field a refusal is about (e.g. a 409 "already exists"). */
+  field?: string
   errors?: { field: string; message: string }[]
 }
 
@@ -149,6 +151,12 @@ function getResponseData(err: unknown): ApiErrorBody | undefined {
   const direct = (err as { data?: ApiErrorBody })?.data
   if (direct && typeof direct === 'object') return direct
   return undefined
+}
+
+/** The field a refusal names, so the form can show it under that field. */
+export function getApiErrorField(err: unknown): string | undefined {
+  const field = getResponseData(err)?.field
+  return typeof field === 'string' && field ? field : undefined
 }
 
 /** Single-line message for toasts and list/detail error banners. */
