@@ -292,8 +292,13 @@ export default function DriverReportDetailModal({ report, onClose, banner, actio
   )
 }
 
-/** The same view as the Reports desk's right-hand side panel (components/ui/SidePanel). */
-export function DriverReportDetailPanel({ report, onClose, banner, actions, replaceClose }: DetailProps) {
+/**
+ * The same view as the Reports desk's right-hand side panel (components/ui/SidePanel).
+ * As in the Figma (Company Admin Reports), the footer holds only the actions and
+ * fills the panel's width; the header X is the way out, so there is no footer
+ * Close, and no footer at all once nothing is left to do.
+ */
+export function DriverReportDetailPanel({ report, onClose, banner, actions }: Omit<DetailProps, 'replaceClose'>) {
   return (
     <SidePanel
       open={!!report}
@@ -301,7 +306,11 @@ export function DriverReportDetailPanel({ report, onClose, banner, actions, repl
       label="Driver report details"
       title={report ? incidentLabel(report.incident_type) : ''}
       subtitle={report ? `Received ${fmtWhen(report.created_at)}` : undefined}
-      footer={<DetailFooter onClose={onClose} actions={actions} replaceClose={replaceClose} />}
+      footer={actions ? (
+        <div className="grid grid-cols-2 gap-2 px-4 py-3 border-t border-white/[0.07] shrink-0 [&>*]:w-full [&>*]:min-w-0 [&>*]:px-2 [&>*:last-child:nth-child(odd)]:col-span-2 sm:flex sm:[&>*]:flex-1">
+          {actions}
+        </div>
+      ) : undefined}
     >
       {report && <DetailContent report={report} banner={banner} />}
     </SidePanel>

@@ -243,7 +243,7 @@ export default function ReportsView() {
           disabled={reportLock.readOnly}
           onClick={() => openClassify(viewReport)}
           {...writeAccess(canEdit)}
-          className="px-4 py-2 rounded-lg border border-[var(--color-cyan)]/40 text-sm font-semibold text-[var(--color-cyan)] hover:bg-[rgba(77,249,237,0.08)] disabled:opacity-40 disabled:cursor-not-allowed"
+          className="h-11 rounded-[10px] border text-base font-bold font-[family-name:var(--font-alegreya-sc)] disabled:opacity-40 disabled:cursor-not-allowed border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10"
         >
           Classify
         </button>
@@ -255,7 +255,7 @@ export default function ReportsView() {
           disabled={reportLock.readOnly}
           onClick={() => setConfirmAck(viewReport)}
           {...writeAccess(canEdit)}
-          className="px-4 py-2 rounded-lg border border-white/15 text-sm font-semibold text-white/85 hover:bg-white/5 disabled:opacity-40"
+          className="h-11 rounded-[10px] border text-base font-bold font-[family-name:var(--font-alegreya-sc)] disabled:opacity-40 disabled:cursor-not-allowed border-[#ffea00] text-[#ffea00] [@media(hover:hover)]:hover:bg-[#ffea00]/10"
         >
           Acknowledge
         </button>
@@ -265,8 +265,7 @@ export default function ReportsView() {
         disabled={reportLock.readOnly}
         onClick={() => setResolveOf(viewReport)}
         {...writeAccess(canEdit)}
-        className="px-4 py-2 rounded-lg text-sm font-bold text-black disabled:opacity-40"
-        style={{ background: 'var(--color-cyan)' }}
+        className="h-11 rounded-[10px] border text-base font-bold font-[family-name:var(--font-alegreya-sc)] disabled:opacity-40 disabled:cursor-not-allowed border-[var(--color-cyan)] bg-[rgba(77,249,237,0.19)] text-[var(--color-cyan)] [@media(hover:hover)]:hover:bg-[rgba(77,249,237,0.28)]"
       >
         Resolve
       </button>
