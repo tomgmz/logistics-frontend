@@ -95,7 +95,7 @@ const muiTheme = createTheme({
 
 // Rows per page: 10 on a phone, 20 on anything wider (the user's call, 2026-10-25).
 
-async function updateStatus(tab: AdminMgmtTab, id: string, status: UserStatus, reason = ''): Promise<void> {
+async function updateStatus(tab: AdminMgmtTab, id: string, status: UserStatus, reason = '', notify = false): Promise<void> {
   const svcMap = {
     admins:              adminService,
     'general-managers':  generalManagerService,
@@ -106,7 +106,7 @@ async function updateStatus(tab: AdminMgmtTab, id: string, status: UserStatus, r
   const svc = svcMap[tab]
 
   if (status === 'active')      return svc.activate(id).then()
-  if (status === 'deactivated') return svc.deactivate(id, reason).then()
+  if (status === 'deactivated') return svc.deactivate(id, reason, notify).then()
   if (status === 'archived')    return svc.remove(id)
 
   return svc.update(id, { status } as never).then()
@@ -498,7 +498,7 @@ export default function AdministratorManagementView({ archive }: {
     if (status === 'active' || status === 'deactivated') {
       security.confirmStatus(
         user, status, statusConfirmCopy(displayName(user), status),
-        (reason) => updateStatus(serviceTab, user.user_id, status, reason),
+        (reason, notify) => updateStatus(serviceTab, user.user_id, status, reason, notify),
       )
       return
     }

@@ -127,11 +127,11 @@ function serviceForTab(tab: UserMgmtTab) {
   return driverService
 }
 
-async function updateStatus(tab: UserMgmtTab, id: string, status: UserStatus, reason = ''): Promise<void> {
+async function updateStatus(tab: UserMgmtTab, id: string, status: UserStatus, reason = '', notify = false): Promise<void> {
   const svc = serviceForTab(tab)
 
   if (status === 'active')      return svc.activate(id).then()
-  if (status === 'deactivated') return svc.deactivate(id, reason).then()
+  if (status === 'deactivated') return svc.deactivate(id, reason, notify).then()
   if (status === 'archived')    return svc.remove(id)
 
   return svc.update(id, { status } as never).then()
@@ -720,7 +720,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
     if (itMode && (status === 'active' || status === 'deactivated')) {
       security.confirmStatus(
         user, status, statusConfirmCopy(displayName(user), status, accountKind(user)),
-        (reason) => updateStatus(serviceTab, user.user_id, status, reason),
+        (reason, notify) => updateStatus(serviceTab, user.user_id, status, reason, notify),
       )
       return
     }

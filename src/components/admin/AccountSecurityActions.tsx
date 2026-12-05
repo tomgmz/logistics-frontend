@@ -23,7 +23,9 @@ import { extractApiError, getApiErrorMessage } from '@/lib/api-error'
  *   how an account is put on hold while something is looked into: only the IT
  *   Administrator can activate or deactivate, so no separate lock is needed
  *   (Lock for Investigation was removed 2026-12-04). Nobody signs in as the
- *   user; the investigation reads the logs.
+ *   user; the investigation reads the logs. "Email them" (ticked by default,
+ *   2026-12-05) tells the person their account was deactivated, never the
+ *   reason; untick it for an investigation so they are not warned.
  * - Activate can also reset the password, set before sign-in reopens, for an
  *   account whose password may be known to someone else.
  *
@@ -153,7 +155,7 @@ export interface StatusCopy {
 interface DeactivateRequest {
   user:    AnyUser
   copy:    StatusCopy
-  perform: (reason: string) => Promise<unknown>
+  perform: (reason: string, notify: boolean) => Promise<unknown>
 }
 
 function DeactivateModal({ request, onClose, onDone }: {
@@ -163,6 +165,7 @@ function DeactivateModal({ request, onClose, onDone }: {
 }) {
   const open = !!request
   const [reason,     setReason]     = useState('')
+  const [notify,     setNotify]     = useState(true)
   const [tried,      setTried]      = useState(false)
   const [busy,       setBusy]       = useState(false)
   const [boxError,   setBoxError]   = useState<string | null>(null)
@@ -175,7 +178,7 @@ function DeactivateModal({ request, onClose, onDone }: {
     : undefined
 
   function reset() {
-    setReason(''); setTried(false); setBoxError(null); setAskDiscard(false)
+    setReason(''); setNotify(true); setTried(false); setBoxError(null); setAskDiscard(false)
   }
   const close = useCallback(() => {
     if (busy) return
@@ -196,8 +199,10 @@ function DeactivateModal({ request, onClose, onDone }: {
     if (reason.trim().length < 10) return
     setBusy(true)
     try {
-      await request.perform(reason.trim())
-      appToast.success(`${nameOf(request.user)} is deactivated.`)
+      await request.perform(reason.trim(), notify)
+      appToast.success(notify
+        ? `${nameOf(request.user)} is deactivated and was emailed.`
+        : `${nameOf(request.user)} is deactivated.`)
       reset(); onClose(); onDone()
     } catch (err) {
       setBoxError(extractApiError(err).message || 'Could not deactivate the account. Try again.')
@@ -226,8 +231,7 @@ function DeactivateModal({ request, onClose, onDone }: {
 
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-5 pb-3 pt-3 sm:px-7">
               <p className="m-0 break-words text-white/75" style={{ fontSize: 'clamp(12px, 2.8vw, 15px)', lineHeight: 1.55 }}>
-                {request.copy.description} They are not emailed; if they try to sign in they see that the account is
-                deactivated.
+                {request.copy.description}
               </p>
 
               <div className="space-y-1">
@@ -242,6 +246,23 @@ function DeactivateModal({ request, onClose, onDone }: {
                   className={`${FIELD} resize-none ${errorBorder(reasonError)}`} />
                 <FieldError>{reasonError}</FieldError>
               </div>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-white/10 bg-black/20 px-3 py-3">
+                <input
+                  type="checkbox"
+                  checked={notify}
+                  disabled={busy}
+                  onChange={(e) => setNotify(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#4df9ed]"
+                />
+                <span className="text-[13px] leading-relaxed text-white/80">
+                  <span className="font-semibold text-white">Email them that their account was deactivated</span>
+                  <br />
+                  The email does not include the reason. Untick this if the account is on hold while something is
+                  looked into, so they are not warned; they then only see that the account is deactivated when they
+                  try to sign in.
+                </span>
+              </label>
 
               {boxError && (
                 <p role="alert" className="rounded-lg border border-[#f62626]/40 bg-[#f62626]/[0.07] px-3 py-2 text-[13px] text-[#f62626]">
@@ -369,7 +390,7 @@ export function useAccountSecurity(onDone: () => unknown): {
     user:    AnyUser,
     status:  'active' | 'deactivated',
     copy:    StatusCopy,
-    perform: (reason?: string) => Promise<unknown>,
+    perform: (reason?: string, notify?: boolean) => Promise<unknown>,
   ) => void
   dialogs:       ReactNode
 } {
@@ -446,10 +467,10 @@ export function useAccountSecurity(onDone: () => unknown): {
     user:    AnyUser,
     status:  'active' | 'deactivated',
     copy:    StatusCopy,
-    perform: (reason?: string) => Promise<unknown>,
+    perform: (reason?: string, notify?: boolean) => Promise<unknown>,
   ) => {
     if (status === 'deactivated') {
-      setDeactivateReq({ user, copy, perform: (reason) => perform(reason) })
+      setDeactivateReq({ user, copy, perform: (reason, notify) => perform(reason, notify) })
       return
     }
     setActivateReset(false); setVerified(null); setVerifyTried(false)
