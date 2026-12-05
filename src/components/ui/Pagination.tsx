@@ -1,6 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
+import { appToast } from '@/lib/toast'
 
 /**
  * The one pagination bar, as the Figma draws it (Vehicle Management, node 2965:1738):
@@ -103,8 +104,19 @@ export default function Pagination({
   }
   const jumpTo = () => {
     const n = Number.parseInt(target, 10)
-    if (Number.isFinite(n)) go(Math.min(pages, Math.max(1, n)))
     setTarget('')
+    if (!Number.isFinite(n)) return
+    if (n < 1 || n > pages) {
+      // One toast at a time, however fast the user retries.
+      appToast.error(
+        pages === 1
+          ? `Page ${n} doesn't exist. There is only 1 page.`
+          : `Page ${n} doesn't exist. Enter a page from 1 to ${pages}.`,
+        { action: 'pagination-jump', entityId: 'out-of-range' },
+      )
+      return
+    }
+    go(n)
   }
 
   const arrow = 'flex size-6 items-center justify-center rounded-[5px] transition-opacity hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-30'
