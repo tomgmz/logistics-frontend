@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { PORTAL, startSignIn, signInWithPassword, expectSignedInto, expectRefused } from './support/session'
+import { seedPassword } from './support/env.cjs'
 
 // Test case IDs refer to docs/testing/8338 Test Cases.xlsx (Test Cases sheet).
 
@@ -28,7 +29,7 @@ test.describe('Sign in: unhappy paths', () => {
     // one, so it told strangers which emails exist.
     await expectRefused(page, /^Incorrect email or password\.$/)
     // Clear the failed-attempt counter so the account stays usable.
-    await page.getByPlaceholder('••••••••').fill(require('./support/env.cjs').seedPassword())
+    await page.getByPlaceholder('••••••••').fill(seedPassword())
     await page.getByRole('button', { name: 'Sign In', exact: true }).last().click()
     await expectSignedInto(page, PORTAL.client)
   })

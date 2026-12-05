@@ -20,7 +20,8 @@ test.describe.configure({ mode: 'serial' })
 
 const CLIENT = 'client010'
 const GM = 'gm001'
-const OPS = 'ops001'
+// Its own Operations account: 10 sign-ins per account per 15 minutes across the whole run.
+const OPS = 'ops005'
 const FLEET = 'fleet001'
 const ADMIN = 'admin001'
 
@@ -143,7 +144,7 @@ test('Setup: Operations assigns a vehicle and a driver', async ({ page }) => {
   }
   await picker.getByRole('button', { name: 'Assign', exact: true }).click()
   await page.getByRole('button', { name: 'Yes', exact: true }).click()
-  // One session per account: an API sign-in as ops001 ends the browser's, so
+  // One session per account: an API sign-in as the Operations account ends the browser's, so
   // only after the screen work is done.
   const ops = await apiAs(OPS)
   await expect.poll(() => statusOf(ops), { timeout: 30_000 }).toBe('assigned')
@@ -196,7 +197,7 @@ test('PRF-001 Switching the type in a proof upload survives a live update of the
   // A live update re-renders the page behind the pop-up: the driver's app
   // reports the truck back at the yard (live:bookings; the booking becomes
   // Delivered), and the page re-reads the booking. An office account can't do
-  // this here: the open booking is locked to ops001 while the pop-up is open.
+  // this here: the open booking is locked to the Operations account while the pop-up is open.
   const reread = page.waitForResponse((r) =>
     r.request().method() === 'GET' && r.url().includes(bookingId) && r.ok(), { timeout: 30_000 })
   const driver = await apiAs(driverTag)

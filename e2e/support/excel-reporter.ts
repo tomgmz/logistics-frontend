@@ -60,6 +60,5 @@ export default class ExcelReporter implements Reporter {
 }
 
 function stripAnsi(s: string) {
-  // eslint-disable-next-line no-control-regex
   return s.replace(/\x1b\[[0-9;]*m/g, '')
 }

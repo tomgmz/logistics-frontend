@@ -3,6 +3,7 @@ import { test, expect, request, type Page } from '@playwright/test'
 import { createClient } from '@supabase/supabase-js'
 import { PORTAL, signInWithPassword, expectSignedInto, startSignIn } from './support/session'
 import { API } from './support/api'
+import { backendEnv, seedEmail } from './support/env.cjs'
 
 // Test case IDs refer to docs/testing/8338 Test Cases.xlsx (Test Cases sheet, PROF-…).
 //
@@ -13,8 +14,6 @@ import { API } from './support/api'
 // hashes it). They stop on the new-password form, so the seeded accounts keep
 // their password. Every planted or created request is closed again.
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const { backendEnv, seedEmail } = require('./support/env.cjs')
 
 const db = createClient(backendEnv.SUPABASE_URL, backendEnv.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
@@ -68,7 +67,7 @@ async function openProfile(page: Page, tag: string, portal: string) {
   await signInWithPassword(page, tag)
   await expectSignedInto(page, portal)
   await page.goto(`${portal}/profile`)
-  await expect(page.getByRole('heading', { name: 'Password' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible({ timeout: 30_000 })
 }
 
 test.describe('Profile: password', () => {
@@ -78,9 +77,9 @@ test.describe('Profile: password', () => {
     const since = new Date(Date.now() - 5_000).toISOString()
     try {
       await openProfile(page, 'gm001', PORTAL.gm)
-      await expect(page.getByRole('button', { name: 'Request Password Reset' })).toHaveCount(0)
-      await page.getByRole('button', { name: 'Email Me A Reset Link' }).click()
-      await expect(page.getByRole('dialog')).toContainText('Email you a reset link?')
+      await expect(page.getByRole('button', { name: 'Request Change Password' })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Change Password', exact: true }).click()
+      await expect(page.getByRole('dialog')).toContainText('Change your password?')
       await page.getByRole('button', { name: 'Send Link' }).click()
       await expect(page.getByText(/^Link sent\. Check your email/)).toBeVisible()
 
@@ -98,9 +97,9 @@ test.describe('Profile: password', () => {
 
   test('PROF-002 Company Administrator is offered the reset link, not a request', async ({ page }) => {
     await openProfile(page, 'admin001', PORTAL.admin)
-    await expect(page.getByText(/We email a one-time link to .+ straight away/)).toBeVisible()
-    await page.getByRole('button', { name: 'Email Me A Reset Link' }).click()
-    await expect(page.getByRole('dialog')).toContainText('It works once and expires in 5 minutes')
+    await expect(page.getByText(/We email a one-time link to .+ to set your new password/)).toBeVisible()
+    await page.getByRole('button', { name: 'Change Password', exact: true }).click()
+    await expect(page.getByRole('dialog')).toContainText(/works once and expires in 5 minutes/)
     await page.getByRole('button', { name: 'Cancel' }).click()
   })
 
@@ -126,12 +125,12 @@ test.describe('Profile: password', () => {
   })
 
   test('PROF-004 Operations Manager requests a reset from the IT Administrator', async ({ page }) => {
-    const ops = await userOf('ops001')
+    const ops = await userOf('ops006')
     await closeRequests(ops.user_id)
     try {
-      await openProfile(page, 'ops001', PORTAL.ops)
-      await expect(page.getByRole('button', { name: 'Email Me A Reset Link' })).toHaveCount(0)
-      await page.getByRole('button', { name: 'Request Password Reset' }).click()
+      await openProfile(page, 'ops006', PORTAL.ops)
+      await expect(page.getByRole('button', { name: 'Change Password', exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: 'Request Change Password' }).click()
       await page.getByRole('button', { name: 'Send Request' }).click()
       await expect(page.getByText(/Request sent\. The IT Administrator has been notified/)).toBeVisible()
 
@@ -144,14 +143,14 @@ test.describe('Profile: password', () => {
     }
   })
 
-  test('PROF-005 client sees Request Password Reset, not the instant link', async ({ page }) => {
+  test('PROF-005 client sees Request Change Password, not the instant link', async ({ page }) => {
     await openProfile(page, 'client002', PORTAL.client)
-    await expect(page.getByRole('button', { name: 'Request Password Reset' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Email Me A Reset Link' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Request Change Password' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Change Password', exact: true })).toHaveCount(0)
   })
 
   test('PROF-006 server never sends an instant link to a role that needs approval', async () => {
-    const ops = await userOf('ops001')
+    const ops = await userOf('ops006')
     await closeRequests(ops.user_id)
     const ctx = await request.newContext({ baseURL: API })
     try {
@@ -220,7 +219,7 @@ test.describe('Profile: sign-in and layout', () => {
     await startSignIn(page, 'client002')
     await page.getByRole('button', { name: /^Password/ }).click()
     await page.getByRole('button', { name: /Forgot password/i }).click()
-    await expect(page.getByText(/Administrator, Company Administrator and General Manager accounts get it straight away/)).toBeVisible()
+    await expect(page.getByText(/We will email a one-time link to 8338logisticsservice\+seed\.client002@gmail\.com/)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Request Reset Link' })).toBeVisible()
     await expect(page.getByRole('button', { name: /emailed code/i })).toHaveCount(0)
   })
@@ -232,7 +231,7 @@ test.describe('Profile: sign-in and layout', () => {
       await page.waitForTimeout(300)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       expect(overflow, `sideways scroll at ${width}px`).toBeLessThanOrEqual(0)
-      const box = await page.getByRole('button', { name: 'Email Me A Reset Link' }).boundingBox()
+      const box = await page.getByRole('button', { name: 'Change Password', exact: true }).boundingBox()
       expect(box && box.x >= 0 && box.x + box.width <= width, `reset button inside ${width}px`).toBeTruthy()
       const guide = page.getByRole('link', { name: /Open User Guide/ })
       await guide.scrollIntoViewIfNeeded()
@@ -263,8 +262,8 @@ test.describe('Calendar: month and year choosers', () => {
     const months = page.getByRole('button', { name: new RegExp(`^[A-Z][a-z]+ ${thisYear}$`) })
     await expect(months).toHaveCount(12)
     await months.and(page.locator(':enabled')).first().click()
-    await page.getByRole('button', { name: /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/ }).and(page.locator(':enabled')).first().click()
-    await expect(page.getByRole('button', { name: /^[A-Z][a-z]{2} \d{1,2}, \d{4}$/ }).first()).toBeVisible()
+    await page.getByRole('button', { name: /^[A-Z][a-z]+ \d{1,2}, \d{4}$/ }).and(page.locator(':enabled')).first().click()
+    await expect(page.getByRole('button', { name: /^[A-Z][a-z]+ \d{1,2}, \d{4}$/ }).first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Select date' })).toHaveCount(0)
   })
 

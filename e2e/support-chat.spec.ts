@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { PORTAL, signInWithPassword, expectSignedInto, watch } from './support/session'
+import { createClient } from '@supabase/supabase-js'
 import { apiAs, type Api } from './support/api'
+import { backendEnv } from './support/env.cjs'
 
 /**
  * Support chat (docs/testing/8338 Test Cases.xlsx, area "Support chat", CHAT-…):
@@ -22,7 +24,11 @@ test.describe.configure({ mode: 'serial', timeout: 240_000 })
 
 const CLIENT = 'client011'
 const OTHER_CLIENT = 'client012'
-const OPS = 'ops001'
+// CHAT-027 and CHAT-028 only need a signed-in client: their own account keeps
+// client011 under the 10-sign-ins-per-15-minutes limit across the file.
+const ASK_CLIENT = 'client014'
+// Its own Operations account: 10 sign-ins per account per 15 minutes across the whole run.
+const OPS = 'ops007'
 const ADMIN = 'admin001'
 const DRIVER = 'driver001'
 const QUESTION = 'How do I book a delivery?'
@@ -326,19 +332,12 @@ test('CHAT-026 an email reply shows on the open ticket without reloading', async
   await page.waitForTimeout(4_000)
 
   // What the inbound email webhook writes (Resend can't email the test setup).
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const pg = require(require('node:path').join(__dirname, '..', '..', 'logistics-backend', 'node_modules', 'pg'))
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { backendEnv } = require('./support/env.cjs')
-  const db = new pg.Client({ connectionString: backendEnv.DATABASE_URL })
-  await db.connect()
-  try {
-    await db.query(
-      `insert into support_ticket_replies (ticket_id, direction, from_email, from_name, body_text, email_id)
-       values ($1, 'client', 'client@example.com', 'Live Test', 'Thanks, received by email.', $2)`,
-      [ticketId, `e2e-${Date.now()}`],
-    )
-  } finally { await db.end() }
+  const db = createClient(backendEnv.SUPABASE_URL, backendEnv.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  const { error } = await db.from('support_ticket_replies').insert({
+    ticket_id: ticketId, direction: 'client', from_email: 'client@example.com', from_name: 'Live Test',
+    body_text: 'Thanks, received by email.', email_id: `e2e-${Date.now()}`,
+  })
+  expect(error, error?.message).toBeNull()
 
   await expect(page.getByText('Email replies (1)')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Thanks, received by email.')).toBeVisible()
@@ -353,8 +352,8 @@ async function resolveOpenTicketsOf(clientTag: string) {
 }
 
 test('CHAT-027 client submits a ticket from the Tickets tab', async ({ page }) => {
-  await resolveOpenTicketsOf(CLIENT)
-  await browserSignIn(page, CLIENT)
+  await resolveOpenTicketsOf(ASK_CLIENT)
+  await browserSignIn(page, ASK_CLIENT)
   await expectSignedInto(page, PORTAL.client)
   await openHelp(page)
   const panel = page.getByRole('dialog', { name: 'Help assistant' })
@@ -369,12 +368,15 @@ test('CHAT-027 client submits a ticket from the Tickets tab', async ({ page }) =
   await panel.locator('#ticket-subject').fill(subject)
   await panel.locator('#ticket-details').fill('Two cartons arrived crushed at the Makati drop-off.')
   await panel.getByRole('button', { name: 'Submit ticket' }).click()
+  // Asks once before sending.
+  const confirm = page.getByRole('dialog').filter({ hasText: 'Submit this ticket?' })
+  await confirm.getByRole('button', { name: 'Submit ticket' }).click()
   await expect(panel.getByText(/Ticket TCK-\d+ is open\. We emailed you a copy/)).toBeVisible({ timeout: 15_000 })
   await expect(panel.getByText(subject)).toBeVisible()
 })
 
 test('CHAT-028 only one "Talk to our team" button in a chat', async ({ page }) => {
-  await browserSignIn(page, CLIENT)
+  await browserSignIn(page, ASK_CLIENT)
   await expectSignedInto(page, PORTAL.client)
   await openHelp(page)
   const panel = page.getByRole('dialog', { name: 'Help assistant' })
@@ -402,7 +404,7 @@ test('CHAT-029 a sixth open ticket is refused', async () => {
 test('CHAT-030 turn a conversation into a ticket (simple hand-off)', async () => {
   const ops = await session(OPS)
   const before = await ops.get(`support/inbox/${convId}`)
-  // CHAT-007 left ops001 as the owner; take it in case another run moved it.
+  // CHAT-007 left the Operations account as the owner; take it in case another run moved it.
   if (before.assigned_to && before.assignee_name && before.status !== 'resolved') await ops.post(`support/inbox/${convId}/take-over`)
   const ticket = await ops.post(`support/inbox/${convId}/ticket`, { category: 'booking', subject: 'Booking help from chat' })
   expect(ticket.reference).toMatch(/^TCK-/)

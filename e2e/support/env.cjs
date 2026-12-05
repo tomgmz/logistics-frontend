@@ -38,6 +38,7 @@ for (const key of ['DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 
   if (test[key] === prod[key]) throw new Error(`logistics-backend/.env.e2e: ${key} is the PRODUCTION value. Refusing to run.`)
 }
 
+/** Every backend variable for the test server, by name. @type {Record<string, string>} */
 const backendEnv = {
   ...Object.fromEntries(Object.keys(prod).map((k) => [k, ''])),
   ...test,
