@@ -596,7 +596,7 @@ function AssignmentPanel({
     ? plateError(vendorForm.vendor_vehicle_plate)
     : null
   const canSubmit = !routeLoading && (rule.second !== 'required' || hasSecond) && (vendorMode
-    ? !!vendorForm.vendor_driver_user_id && !plateError(vendorForm.vendor_vehicle_plate)
+    ? !!vendorForm.vendor_driver_user_id && !plateError(vendorForm.vendor_vehicle_plate) && !!vendorForm.vendor_vehicle_type.trim()
     : !!assignDriverId && !!assignTruckId)
 
   const secondDriverLabelText = rule.second === 'required'
@@ -849,7 +849,9 @@ function AssignmentPanel({
                 <FieldError>{vendorPlateError}</FieldError>
               </div>
               <div>
-                <label htmlFor="vendor-vehicle-type" className="text-[11px] text-white/40 block mb-1">Vehicle type</label>
+                <label htmlFor="vendor-vehicle-type" className="text-[11px] text-white/40 block mb-1">
+                  Vehicle type<span className="text-red-400"> *</span>
+                </label>
                 <Dropdown
                   id="vendor-vehicle-type"
                   value={vendorForm.vendor_vehicle_type}
@@ -1756,6 +1758,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
       if (!vendorForm.vendor_driver_user_id) return
       const plateMsg = plateError(vendorForm.vendor_vehicle_plate)
       if (plateMsg) { appToast.error(plateMsg); return }
+      if (!vendorForm.vendor_vehicle_type.trim()) { appToast.error('Choose the vehicle type'); return }
     } else if (!assignDriverId || !assignTruckId) {
       return
     }
@@ -1774,7 +1777,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
             is_vendor_supplied:    true,
             vendor_driver_user_id: vendorForm.vendor_driver_user_id,
             vendor_vehicle_plate:  vendorForm.vendor_vehicle_plate.trim(),
-            vendor_vehicle_type:   vendorForm.vendor_vehicle_type.trim() || undefined,
+            vendor_vehicle_type:   vendorForm.vendor_vehicle_type.trim(),
             second_vendor_driver_user_id: keepSecond ? vendorForm.second_vendor_driver_user_id || null : null,
             helper_name:           helperName,
             change_reason:         changeReason,

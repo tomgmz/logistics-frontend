@@ -60,6 +60,23 @@ function getEncodedPolyline(routeData: OptimizeRouteResponse | null): string | n
 }
 
 
+/**
+ * The vehicle on the booking now: a vendor's typed plate off the delivery, or
+ * the assigned fleet truck's. Follows crew changes live (deliveries and
+ * truck_assignments both signal live:bookings).
+ */
+function bookingPlate(booking: BookingWithRelations): string | null {
+  const b = booking as {
+    deliveries?: { is_vendor_supplied?: boolean | null; vendor_vehicle_plate?: string | null }[] | null
+    truck_assignments?: { trucks?: { plate_number?: string | null } | null }[] | null
+  }
+  const delivery = b.deliveries?.[0]
+  const plate = delivery?.is_vendor_supplied
+    ? delivery.vendor_vehicle_plate
+    : b.truck_assignments?.[0]?.trucks?.plate_number
+  return plate?.trim() || null
+}
+
 function TransitBookingRow({
   booking,
   selected,
@@ -82,8 +99,14 @@ function TransitBookingRow({
   const label           = delayed ? `Delayed${delayMin ? ` · ${formatDuration(delayMin)}` : ''}` : fmtStatus(booking.status)
   const origin          = booking.origin?.split(',')[0] ?? '—'
   const lastDestAddress = booking.booking_destinations?.[booking.booking_destinations.length - 1]?.address
-  const dest            = lastDestAddress?.split(',')[0] ?? '—'
   const steps = bookingRouteSteps(booking as Parameters<typeof bookingRouteSteps>[0])
+  const plate           = bookingPlate(booking)
+  // On the road, the card names the drop-off the truck is driving to now (it
+  // follows the driver's "Go here next", live), not the last one on the list.
+  const nextStep        = booking.status === 'in_transit'
+    ? steps.slice(1).find((s) => s.active)
+    : undefined
+  const dest            = (nextStep?.title ?? lastDestAddress)?.split(',')[0] ?? '—'
 
   return (
     <motion.button
@@ -107,6 +130,7 @@ function TransitBookingRow({
       <div className="flex items-center justify-between gap-2 mb-1">
         <span className="text-[11px] font-mono font-bold text-white/70 truncate">
           {bookingRef(booking)}
+          {plate && <span className="text-white/45"> · {plate}</span>}
         </span>
         <span className="text-[11px] font-bold shrink-0" style={{ ...SC, color }}>
           {pausedReason ? `Paused · ${pauseReasonLabel(pausedReason)}` : label}
@@ -123,9 +147,10 @@ function TransitBookingRow({
       <div className="flex justify-between items-end gap-2">
         <span className="text-white text-[12px] truncate max-w-[50%]" style={DATA}>{origin}</span>
         <div className="text-right min-w-0">
-          <div className="text-white text-[12px] truncate max-w-[120px]" style={DATA}>{dest}</div>
-          <div className="text-[11px] text-white/45">{booking.schedule_date}</div>
-        </div>
+          {nextStep && (
+            <div className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--color-cyan)' }}>Heading to</div>
+          )}
+          <div className="text-white text-[12px] truncate max-w-[120px]" style={DATA} title={nextStep?.title ?? lastDestAddress}>{dest}</div>        </div>
       </div>
     </motion.button>
   )
@@ -266,7 +291,8 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
   // without a reload (DB triggers broadcast on live:bookings).
   // The open booking too (pause, delay, call time, status), not only its route
   // (useRouteChanged below). Reads stored data; no Google call.
-  useLiveTable(['live:bookings'], () => { if (user) { loadBookings(); rmRefresh() } })
+  // live:trucks too: a plate corrected in Vehicle Management shows on the card.
+  useLiveTable(['live:bookings', 'live:trucks'], () => { if (user) { loadBookings(); rmRefresh() } })
 
   const searchFiltered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -432,10 +458,10 @@ export default function TransitTrackingView({ initialBookingKey }: { initialBook
             ageMs={t.ageMs}
             nextEta={t.nextEta}
             paused={pausedBookingIds.has(t.latest.booking_id)}
-            caption={t.latest.plate_number ?? bookingRef({
-              booking_id:       t.latest.booking_id,
-              reference_number: t.latest.reference_number,
-            })}
+            // Plate for company and vendor trucks alike (the fleet endpoint
+            // reads a vendor's plate off its delivery); "No plate" only when
+            // none was recorded.
+            caption={t.latest.plate_number ?? 'No plate'}
             onClick={() => selectBooking(t.latest.booking_id)}
           />
         ))

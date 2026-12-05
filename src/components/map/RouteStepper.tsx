@@ -103,7 +103,11 @@ export function bookingRouteSteps(booking: {
   origin?: string | null
   booking_destinations?: Array<{
     destination_id?: string; address: string; status?: string | null; sequence_order?: number | null
-    booking_trip_stops?: { status: string }[] | null
+    booking_trip_stops?: {
+      status: string
+      sequence_order?: number | null
+      booking_trips?: { trip_number?: number | null; status?: string | null } | null
+    }[] | null
   }> | null
 }): RouteStep[] {
   const stops = [...(booking.booking_destinations ?? [])]
@@ -121,7 +125,37 @@ export function bookingRouteSteps(booking: {
         loads_done:  visits.length ? visits.filter((v) => v.status === 'delivered').length : undefined,
       }
     }),
+    listHeadingTo(stops),
   )
+}
+
+/**
+ * Where the truck is driving now, from a list row's data, by the same rule as
+ * the server's route (routeOptimization headingTo): the first pending stop, in
+ * the run's own order (which follows the driver's "Go here next"), on the
+ * loaded run. A reorder re-signals live:bookings, so the card follows it.
+ */
+function listHeadingTo(destinations: Array<{
+  destination_id?: string
+  booking_trip_stops?: {
+    status: string
+    sequence_order?: number | null
+    booking_trips?: { trip_number?: number | null; status?: string | null } | null
+  }[] | null
+}>): string | null {
+  let best: { trip: number; seq: number; id: string } | null = null
+  for (const d of destinations) {
+    if (!d.destination_id) continue
+    for (const v of d.booking_trip_stops ?? []) {
+      if (v.status !== 'pending' || v.booking_trips?.status !== 'in_transit') continue
+      const trip = v.booking_trips.trip_number ?? 0
+      const seq  = v.sequence_order ?? 0
+      if (!best || trip < best.trip || (trip === best.trip && seq < best.seq)) {
+        best = { trip, seq, id: d.destination_id }
+      }
+    }
+  }
+  return best?.id ?? null
 }
 
 /** "1/3 drop-offs" — how many drop-offs are fully done, for a list row. */

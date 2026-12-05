@@ -207,7 +207,7 @@ export default function ReplaceCrewPanel({
   const secondOk    = secondRequired === true ? hasSecond : secondRequired === false ? !hasSecond : true
   const plateProblem = vendor && plate.trim() ? plateError(plate) : null
   const crewOk = vendor
-    ? !!vendorId && !!plate.trim() && !plateProblem && (!vendorSecondId || vendorSecondId !== vendorId)
+    ? !!vendorId && !!plate.trim() && !plateProblem && !!vehicleType.trim() && (!vendorSecondId || vendorSecondId !== vendorId)
     : !!driverId && !!truckId && (!secondId || secondId !== driverId)
   const canSubmit   = crewOk && changed && secondOk && note.trim().length >= 3
   const truckChanged = vendor
@@ -230,7 +230,7 @@ export default function ReplaceCrewPanel({
             vendor_driver_user_id:        vendorId,
             second_vendor_driver_user_id: vendorSecondId || null,
             vendor_vehicle_plate:         plate.trim().toUpperCase(),
-            vendor_vehicle_type:          vehicleType.trim() || null,
+            vendor_vehicle_type:          vehicleType.trim(),
             helper_name:                  showHelper ? helper.trim() || null : null,
             reason_note:                  note.trim(),
           }
@@ -376,13 +376,13 @@ export default function ReplaceCrewPanel({
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="min-w-0">
-                      <label className="text-[11px] text-white/40 block mb-1">Vehicle plate</label>
+                      <label className="text-[11px] text-white/40 block mb-1">Vehicle plate<span className="text-red-400"> *</span></label>
                       <input value={plate} disabled={busy} onChange={(e) => setPlate(e.target.value.toUpperCase())}
                         maxLength={8} placeholder="ABC 1234" className={selectClass} />
                       <FieldError>{plateProblem}</FieldError>
                     </div>
                     <div className="min-w-0">
-                      <label className="text-[11px] text-white/40 block mb-1">Vehicle type</label>
+                      <label className="text-[11px] text-white/40 block mb-1">Vehicle type<span className="text-red-400"> *</span></label>
                       <Dropdown value={vehicleType} disabled={busy} onChange={(e) => setVehicleType(e.target.value)} className={selectClass}>
                         <option value="">Choose a type</option>
                         {vehicleTypes.map((t) => <option key={t} value={t}>{t}</option>)}
