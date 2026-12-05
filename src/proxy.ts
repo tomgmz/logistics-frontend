@@ -11,7 +11,10 @@ import { openToken } from './lib/server/token-cookies'
 // only credential involved. '/.well-known' must be reachable unauthenticated too
 // — Android fetches assetlinks.json itself to verify the app may use passkeys
 // for this domain, and it sends no cookies.
-const PUBLIC_PATHS = ['/', '/favicon.ico', '/_next', '/api', '/change-password', '/reset-password', '/driver-setup', '/.well-known', '/messages']
+// '/data-export' is where a client's data export email lands, sent once their
+// sign-in has closed after the contract ended: no session is possible, the
+// token in the address is the only credential.
+const PUBLIC_PATHS = ['/', '/favicon.ico', '/_next', '/api', '/change-password', '/reset-password', '/driver-setup', '/data-export', '/.well-known', '/messages']
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'))
