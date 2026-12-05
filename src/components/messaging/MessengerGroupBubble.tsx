@@ -26,7 +26,7 @@ import MessageItem, { MessageDateDivider, TypingMessage } from './MessageItem'
 import MessageInput from './MessageInput'
 import type { DeleteScope } from './ConfirmDeleteDialog'
 import { cachedFetch } from '@/lib/query/useApiQuery'
-import { useCatchUp } from '@/lib/hooks/useLiveTable'
+import { useCatchUp, useLiveIds } from '@/lib/hooks/useLiveTable'
 import { Tip } from '@/components/ui/tooltip'
 
 const BUBBLE_W   = 338
@@ -137,6 +137,8 @@ export default function MessengerGroupBubble({ groupId, index }: Props) {
   }, [fetchMessages, inviteStatus])
   // Back from a hidden tab or offline: messages sent meanwhile never arrived live.
   useCatchUp(() => { loadGroup(); if (inviteStatus === 'accepted') void fetchMessages() })
+  // A member was archived, deactivated or restored: their tag follows live.
+  useLiveIds(['live:users'], (ids) => { if (members.some(m => ids.has(m.user_id))) loadGroup() })
 
   const handleInvite = async (accept: boolean) => {
     setInviteLoading(accept ? 'accept' : 'decline')

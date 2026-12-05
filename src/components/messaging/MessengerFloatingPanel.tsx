@@ -17,7 +17,7 @@ import { toConversation, toGroup } from '@/app/types/messaging/messaging.types'
 import { formatConversationTime } from '@/app/utils/messaging.utils'
 import type { Conversation, Group } from '@/app/types/messaging/messaging.types'
 import { cachedData, storeData } from '@/lib/query/useApiQuery'
-import { useCatchUp } from '@/lib/hooks/useLiveTable'
+import { useCatchUp, useLiveIds } from '@/lib/hooks/useLiveTable'
 import SearchClearButton from '@/components/ui/SearchClearButton'
 import { Tip } from '@/components/ui/tooltip'
 
@@ -68,6 +68,13 @@ export default function MessengerFloatingPanel() {
   useEffect(() => { if (isPanelOpen) fetchAll() }, [isPanelOpen, fetchAll])
   // Back from a hidden tab or offline: changes made meanwhile never arrived live.
   useCatchUp(() => { void fetchAll() }, { enabled: isPanelOpen })
+  // A person was archived, deactivated or restored: their tag follows live.
+  // Only for people shown here: other user edits (passkeys, profiles) skip it.
+  useLiveIds(['live:users'], (ids) => {
+    const shown = conversations.some(c => c.participants.some(p => ids.has(p.user_id)))
+      || groups.some(g => g.members.some(m => ids.has(m.user_id)))
+    if (shown) void fetchAll()
+  }, { enabled: isPanelOpen })
 
   // Real-time updates in panel
   useMessagingRealtime({

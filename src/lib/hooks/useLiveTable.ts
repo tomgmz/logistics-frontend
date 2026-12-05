@@ -21,7 +21,8 @@ export type LiveTopic =
   | 'live:users' | 'live:password_resets' | 'live:audit_logs' | 'live:system_logs' | 'live:system_log_issues' | 'live:catalog'
   | 'live:tracking' | 'live:support_tickets' | 'live:support_conversations'
 
-type Listener = () => void
+/** Called with the changed row's id (null when the signal carries none). */
+type Listener = (id: string | null) => void
 
 // supabase.channel() hands back the same channel for the same topic, so every
 // hook on a topic shares one subscription (same reason as useRecordLock).
@@ -32,8 +33,8 @@ const channels = new Map<string, { ch: ReturnType<typeof supabase.channel>; list
  * debounce below — the fleet map, whose topic fires on every truck's every
  * ping, so a debounce could be held off indefinitely by a busy fleet.
  */
-export function subscribeLive(topic: LiveTopic, listener: Listener): () => void {
-  return subscribe(topic, listener)
+export function subscribeLive(topic: LiveTopic, listener: () => void): () => void {
+  return subscribe(topic, () => listener())
 }
 
 function subscribe(topic: LiveTopic, listener: Listener): () => void {
@@ -42,7 +43,10 @@ function subscribe(topic: LiveTopic, listener: Listener): () => void {
     const listeners = new Set<Listener>()
     const ch = supabase
       .channel(topic)
-      .on('broadcast', { event: 'changed' }, () => listeners.forEach((l) => l()))
+      .on('broadcast', { event: 'changed' }, ({ payload }) => {
+        const id = (payload as { id?: unknown } | undefined)?.id
+        listeners.forEach((l) => l(typeof id === 'string' ? id : null))
+      })
       .subscribe()
     entry = { ch, listeners }
     channels.set(topic, entry)
@@ -120,6 +124,50 @@ export function useLiveTable(
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onOnline)
+      unsubs.forEach((u) => u())
+    }
+  }, [key, enabled, debounceMs])
+}
+
+/**
+ * Like useLiveTable, but hands over the ids a burst covered, so a screen can
+ * skip changes that aren't about anything it shows (Messages re-reads only when
+ * one of your chat partners changed, not on every user edit). Signals that came
+ * while the tab was hidden are handed over when it is shown again. No catch-up
+ * of its own: pair it with useCatchUp for what a paused socket never received.
+ */
+export function useLiveIds(
+  topics: LiveTopic[],
+  onChange: (ids: Set<string>) => void,
+  { enabled = true, debounceMs = 600 }: { enabled?: boolean; debounceMs?: number } = {},
+): void {
+  const onChangeRef = useRef(onChange)
+  useEffect(() => { onChangeRef.current = onChange })
+  const key = topics.join('|')
+
+  useEffect(() => {
+    if (!enabled) return
+    let timer: number | undefined
+    let ids = new Set<string>()
+    const flush = () => {
+      if (ids.size === 0) return
+      const batch = ids
+      ids = new Set()
+      onChangeRef.current(batch)
+    }
+    const fire = (id: string | null) => {
+      if (id) ids.add(id)
+      if (document.visibilityState !== 'visible') return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(flush, debounceMs)
+    }
+    const onVisible = () => { if (document.visibilityState === 'visible') flush() }
+
+    const unsubs = (key.split('|') as LiveTopic[]).map((t) => subscribe(t, fire))
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
       unsubs.forEach((u) => u())
     }
   }, [key, enabled, debounceMs])

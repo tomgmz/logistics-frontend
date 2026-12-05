@@ -1,4 +1,4 @@
-import { FAQ as HELP_FAQ } from '@/lib/support/faq'
+import { FAQ as HELP_FAQ, LANDING_FAQ_IDS } from '@/lib/support/faq'
 export const ASSETS = {
 
   //logo
@@ -39,7 +39,6 @@ export const CYCLING_WORDS = ['MOVING', 'PERFORMANCE', 'EFFICIENCY', 'TRACKING',
  * asks first. Taken from the help assistant's own answers (lib/support/faq),
  * so the page and the chatbot always say the same thing.
  */
-const LANDING_FAQ_IDS = ['become-client', 'what-we-deliver', 'track', 'pricing']
 
 export const FAQS = LANDING_FAQ_IDS.map((id) => {
   const entry = HELP_FAQ.find((f) => f.id === id)

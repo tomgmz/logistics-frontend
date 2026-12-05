@@ -1,7 +1,7 @@
 'use client'
 
 import { useStickToBottom } from '@/lib/hooks/useStickToBottom'
-import AccountStatusTag, { closedChatNotice, isAccountClosed } from './AccountStatusTag'
+import AccountStatusTag, { replyClosedNotice } from './AccountStatusTag'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { Loader2, ChevronLeft } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -373,7 +373,7 @@ export default function ChatWindow({ conversation, draftUser, currentUserId, isP
         onCancelReply={() => setReplyTo(null)}
         // Same key as the floating chat; a chat not yet created is keyed by the person.
         draftKey={convId ? `dm:${convId}` : `dm-user:${participant.user_id}`}
-        closedNotice={isAccountClosed(participant.account_status) ? closedChatNotice(participant.first_name, participant.account_status) : null}
+        closedNotice={replyClosedNotice(participant)}
       showJumpToLatest={!atLatest} onJumpToLatest={scrollToLatest} />
     </div>
   )

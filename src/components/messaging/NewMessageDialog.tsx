@@ -81,8 +81,9 @@ export default function NewMessageDialog({ initialTab, onClose, onConversationRe
     return () => clearTimeout(t)
   }, [])
 
-  // Clients talk one-to-one only.
-  const pool     = useMemo(() => (tab === 'group' ? users.filter(u => u.role !== 'client') : users), [users, tab])
+  // The server never lists clients (they use Support). Vendor drivers get
+  // one-to-one messages only, so the group tab leaves them out.
+  const pool     = useMemo(() => (tab === 'group' ? users.filter(u => !u.is_vendor_driver) : users), [users, tab])
   const filtered = useMemo(() => pool.filter(u => matchesPersonSearch(search, u)), [pool, search])
   const members  = useMemo(() => users.filter(u => selected.has(u.user_id)), [users, selected])
 

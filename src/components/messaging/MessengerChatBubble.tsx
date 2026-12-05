@@ -1,7 +1,7 @@
 'use client'
 
 import { useStickToBottom } from '@/lib/hooks/useStickToBottom'
-import AccountStatusTag, { closedChatNotice, isAccountClosed } from './AccountStatusTag'
+import AccountStatusTag, { replyClosedNotice } from './AccountStatusTag'
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Loader2, Minus } from 'lucide-react'
@@ -25,7 +25,7 @@ import MessageBubble from './MessageBubble'
 import { MessageDateDivider, TypingMessage } from './MessageItem'
 import { roleLabel, nameWithRole } from '@/lib/roles'
 import { cachedFetch } from '@/lib/query/useApiQuery'
-import { useCatchUp } from '@/lib/hooks/useLiveTable'
+import { useCatchUp, useLiveIds } from '@/lib/hooks/useLiveTable'
 
 const BUBBLE_W   = 338
 const BUBBLE_GAP = 10
@@ -97,6 +97,19 @@ export default function MessengerChatBubble({ conversationId, index }: Props) {
         messagingService.markAsRead(conversationId).catch(() => {})
       })
   }, [conversationId, currentUserId])
+
+  // The other person was archived, deactivated or restored: re-read only the
+  // conversation (their status), not your read position or the messages.
+  useLiveIds(['live:users'], (ids) => {
+    const otherId = conv?.participants[0]?.user_id
+    if (!otherId || !ids.has(otherId)) return
+    messagingService.getConversations()
+      .then(raw => {
+        const f = raw.find(c => c.conversation_id === conversationId)
+        if (f) setConv(toConversation(f))
+      })
+      .catch(() => {})
+  })
 
   const fetchMessages = useCallback(async () => {
     try {
@@ -306,7 +319,7 @@ export default function MessengerChatBubble({ conversationId, index }: Props) {
           onCancelReply={() => setReplyTo(null)}
           compact
           draftKey={`dm:${conversationId}`}
-          closedNotice={participant && isAccountClosed(participant.account_status) ? closedChatNotice(participant.first_name, participant.account_status) : null}
+          closedNotice={replyClosedNotice(participant)}
         showJumpToLatest={!atLatest} onJumpToLatest={scrollToLatest} />
       </div>
     </motion.div>

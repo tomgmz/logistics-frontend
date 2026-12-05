@@ -191,7 +191,7 @@ function AddMembersModal({ group, isCreator, onClose, onDone }: {
   useEffect(() => {
     const inGroup = new Set(group.members.filter(m => m.status !== 'declined').map(m => m.user_id))
     const apply = (us: Awaited<ReturnType<typeof messagingService.getMessagableUsers>>) =>
-      setUsers(us.filter(u => u.role !== 'client' && !inGroup.has(u.user_id)))
+      setUsers(us.filter(u => !u.is_vendor_driver && !inGroup.has(u.user_id)))
     // Clients talk one-to-one only; the API refuses them in groups.
     cachedFetch(['messaging', 'contacts'], () => messagingService.getMessagableUsers(), (us) => { apply(us); setLoading(false) })
       .then(apply)

@@ -19,6 +19,20 @@ export function closedChatNotice(firstName: string | null | undefined, status: '
   return `You can't reply. ${who} is ${status === 'archived' ? 'archived' : 'inactive'}.`
 }
 
+/**
+ * Why a one-to-one chat can't be replied to, or null when it can: the other
+ * person's account is closed, or they are a client. Clients talk to the office
+ * in Support (2026-12-05), so an older chat with one is kept only as history.
+ */
+export function replyClosedNotice(
+  p: { first_name?: string | null; role?: string | null; account_status?: AccountStatus | null } | null | undefined,
+): string | null {
+  if (!p) return null
+  if (isAccountClosed(p.account_status)) return closedChatNotice(p.first_name, p.account_status)
+  if (p.role === 'client') return "You can't reply here. Clients are answered in Support."
+  return null
+}
+
 const TONE = {
   inactive: { label: 'Inactive', cls: 'bg-[#8a38f5]/[0.12] text-[#8a38f5] border-[#8a38f5]' },
   archived: { label: 'Archived', cls: 'bg-[#ffea00]/20 text-[#ffea00] border-[#ffea00]' },

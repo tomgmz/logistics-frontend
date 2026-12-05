@@ -29,7 +29,7 @@ import SiteFooter        from '@/components/layout/SiteFooter'
 import { useSetMessagingChatOpen } from './MessagingChromeContext'
 import { cachedData, storeData } from '@/lib/query/useApiQuery'
 import { dmChatKey, groupChatKey, markChatStale, markAllChatsStale } from './chatFreshness'
-import { useCatchUp } from '@/lib/hooks/useLiveTable'
+import { useCatchUp, useLiveIds } from '@/lib/hooks/useLiveTable'
 
 // The inbox as last shown (TanStack Query cache): back on Messages it shows at
 // once, and the fresh read and realtime events update it as before.
@@ -67,9 +67,11 @@ export default function MessagingShell() {
   // App-wide online presence (shared channel) — drives online dots + chat header status.
   const onlineUserIds = useGlobalPresence(currentUserId)
 
-  const fetchAll = useCallback(async () => {
+  // `quiet`: a background re-read (a live signal) never replaces the inbox
+  // with an error; the rows on screen stay until the next good read.
+  const fetchAll = useCallback(async (quiet = false) => {
     try {
-      setError(null)
+      if (!quiet) setError(null)
       const [rawConvs, rawGroups] = await Promise.all([
         messagingService.getConversations(),
         messagingService.getGroups(),
@@ -80,7 +82,7 @@ export default function MessagingShell() {
       // Keep the open group in step with the list (new name, new members).
       setSelectedGroup(prev => (prev ? mapped.find(g => g.id === prev.id) ?? null : prev))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load conversations')
+      if (!quiet) setError(err instanceof Error ? err.message : 'Failed to load conversations')
     } finally {
       setLoading(false)
     }
@@ -89,6 +91,15 @@ export default function MessagingShell() {
   useEffect(() => { fetchAll() }, [fetchAll])
   // Back from a hidden tab or offline: changes made meanwhile never arrived live.
   useCatchUp(() => { void fetchAll() })
+  // A person was archived, deactivated or restored: their "Archived"/"Inactive"
+  // tag and the "You can't reply" line follow without a page reload. The open
+  // chat and group take the person from this list, so they update too.
+  // Only for people shown here: other user edits (passkeys, profiles) skip it.
+  useLiveIds(['live:users'], (ids) => {
+    const shown = conversations.some(c => c.participants.some(p => ids.has(p.user_id)))
+      || groups.some(g => g.members.some(m => ids.has(m.user_id)))
+    if (shown) void fetchAll(true)
+  })
 
   // Keep the cached inbox in step with what is shown (fresh reads and
   // realtime changes alike).
@@ -262,7 +273,7 @@ export default function MessagingShell() {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <p className="ff-body text-white/30 text-xs">{error}</p>
-        <button type="button" onClick={fetchAll} className="ff-body text-xs text-[var(--color-cyan)]/60 hover:text-[var(--color-cyan)] transition-colors">Try again</button>
+        <button type="button" onClick={() => { void fetchAll() }} className="ff-body text-xs text-[var(--color-cyan)]/60 hover:text-[var(--color-cyan)] transition-colors">Try again</button>
       </div>
     )
   }
