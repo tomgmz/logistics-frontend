@@ -21,9 +21,10 @@ import { FieldError, errorBorder } from '@/components/ui/FieldError'
  *
  * Separate from the client's call time (the pick-up time), which stays what the
  * client booked, and never the same: it must be before it, because the drive
- * there takes time. Required after assignment (user 2026-11-24): a step of the
- * booking's progress that can't be cleared. With none set, the driver gets no
- * reminder and there is no Late start. Still guidance, not a gate: the driver
+ * there takes time. A step of the booking's progress after assignment (user
+ * 2026-11-24) that can't be cleared once set, but not required: with none set,
+ * the driver's reminders count down to the client's pick-up time (user
+ * 2026-12-02) and there is no Late start. Still guidance, not a gate: the driver
  * can start without it or earlier. The app reminds the drivers 1 hour before.
  * Editable until the delivery starts.
  *
@@ -179,7 +180,7 @@ export default function DriverCallTime({
       setEditing(false)
       onSaved?.(time, date)
       appToast.success(
-        `Driver call time set to ${formatDriverCall(next.time, next.date, scheduleDay)}. The driver is reminded 1 hour before.`,
+        `Driver call time set to ${formatDriverCall(next.time, next.date, scheduleDay)}. The driver is reminded 3 hours and 1 hour before.`,
         { action: 'driver-call-time', entityId: bookingId },
       )
     } catch (e) {
@@ -201,8 +202,8 @@ export default function DriverCallTime({
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-base font-bold">
           <span className="text-white">Driver Call Time:</span>
           {!editing && (
-            <span style={{ color: saved ? PALETTE.cyan : PALETTE.red }}>
-              {saved ? formatDriverCall(saved, savedDay, scheduleDay) : 'Required, not set yet'}
+            <span style={{ color: saved ? PALETTE.cyan : '#818181' }}>
+              {saved ? formatDriverCall(saved, savedDay, scheduleDay) : 'Not set'}
             </span>
           )}
         </p>
@@ -251,7 +252,7 @@ export default function DriverCallTime({
               if (draftError) return
               callGuard.confirmSubmit(() => void save(draftTime, draftDay), {
                 title:        `Set the driver call time to ${formatDriverCall(draftTime, draftDay, scheduleDay)}?`,
-                description:  'The driver is reminded 1 hour before.',
+                description:  'The driver is reminded 3 hours and 1 hour before.',
                 confirmLabel: 'Save',
               })
             }} disabled={saving}
@@ -267,8 +268,8 @@ export default function DriverCallTime({
         <p className="text-xs font-bold uppercase leading-snug text-[#818181]">
           {`Client's pick-up time: ${formatCallClock(clientCallTime)} on the booking day. `}
           {saved
-            ? 'The driver is notified in the app 1 hour before and can still start the delivery early.'
-            : 'Required: when the driver should leave so the truck is there by then. Until it is set the driver gets no reminder.'}
+            ? 'The driver is notified in the app 3 hours and 1 hour before and can still start the delivery early.'
+            : "Not set: the driver's reminders count down to the client's pick-up time. Set one if the driver must leave earlier to be there by then."}
         </p>
       )}
 

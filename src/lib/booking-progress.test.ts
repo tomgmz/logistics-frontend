@@ -14,7 +14,7 @@ describe('bookingProgress', () => {
     expect(bookingProgress({ status: 'approved' }).current).toBe('assignment')
   })
 
-  it('assigned without a call time: the call time is the required next step', () => {
+  it('assigned without a call time: the call time is the next step', () => {
     const p = bookingProgress({ status: 'assigned' })
     expect(p.current).toBe('call_time')
     expect(p.states.assignment).toBe('done')

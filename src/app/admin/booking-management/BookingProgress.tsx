@@ -19,7 +19,7 @@ import { formatCallClock, formatDriverCall } from './DriverCallTime'
 /**
  * The booking's step-by-step progress at the top of the panel (user
  * 2026-11-24): Submitted → Approval → Vehicle and driver → Driver call time
- * (required) → On the road → Delivered → Completed.
+ * → On the road → Delivered → Completed.
  *
  * Done steps keep their time and what was decided; the current step opens into
  * a card that says whether it is the viewer's step and holds the one action that moves the booking on
@@ -187,7 +187,7 @@ function currentBody(key: StepKey, b: ProgressBooking, dropoffs: Props['dropoffs
     case 'call_time':
       if (b.delayed_since && !b.paused_at) alerts.push({ tone: PALETTE.red, text: pickupDelayText(b) })
       return {
-        text: `Required. When the driver should leave so the truck is at the pickup by the client's pick-up time (${formatCallClock(b.call_time)}): before it, on the booking day or the night before. The driver is reminded 1 hour before.`,
+        text: `When the driver should leave so the truck is at the pickup by the client's pick-up time (${formatCallClock(b.call_time)}): before it, on the booking day or any day before. The driver is reminded 3 hours and 1 hour before. If none is set, the reminders count down to the client's pick-up time instead.`,
         alerts,
       }
     case 'on_the_road': {
@@ -343,12 +343,6 @@ export default function BookingProgress({ booking, crewLine, dropoffs, actions =
                     style={state === 'stopped' ? { color: PALETTE.red } : undefined}>
                     {view.title}
                   </p>
-                  {key === 'call_time' && isFocus && (
-                    <span className="rounded-[5px] border px-1 py-0.5 text-[11px] font-bold leading-none"
-                      style={{ color: PALETTE.yellow, borderColor: PALETTE.yellow, background: `${PALETTE.yellow}1a` }}>
-                      Required
-                    </span>
-                  )}
                   {key === 'on_the_road' && isFocus && String(booking.status).toLowerCase() === 'in_transit' && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold leading-none" style={{ color: PALETTE.cyan }}>
                       <span className="relative flex size-1.5">
