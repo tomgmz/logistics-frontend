@@ -19,8 +19,10 @@ import { roleLabel } from '@/lib/roles'
  * guide until its token runs out, which is accepted (a guide holds no account
  * data). Signed out: back to the landing page.
  *
- * To update the guides: rebuild them (t:\CP\docs\user-guide\roles\build_roles.py
- * writes t:\CP\User Guides) and copy each PDF over private/user-guides/<role>.pdf.
+ * To update the guides: the masters are t:\CP\Final-User-Guides (since 2026-12-05;
+ * the IT Administrator one is built by t:\CP\docs\user-guide\final\build_final.py).
+ * Copy each PDF over private/user-guides/<role>.pdf (admin = Company Administrator).
+ * The driver app downloads the driver guide from this route, so no app update is needed.
  * next.config.js lists the folder for the server bundle (outputFileTracingIncludes).
  */
 
