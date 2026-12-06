@@ -102,7 +102,7 @@ type ViewMode = 'table' | 'grid'
 type Nav =
   | { level: 'root'; only?: 'clients' }
   | { level: 'client';  clientId: string }
-  /** bookingKey is what the address carries: the booking number (202611-00193), or an older link's id. */
+  /** bookingKey is what the address carries: the booking's masked code, or an older link's number / id. */
   | { level: 'booking'; bookingKey: string }
   | { level: 'fleet' }
   | { level: 'vehicle'; truckId: string }
@@ -165,7 +165,7 @@ function navQuery(n: Nav): string {
   }
 }
 
-/** A booking folder row's address: its number, never the internal id (user 2026-11-16). */
+/** A booking folder row's address: a masked code, never the id or the number (user 2026-12-06). */
 function bookingNav(f: { id: string | null; name: string | null }): Nav {
   return { level: 'booking', bookingKey: bookingUrlKey({ booking_id: f.id ?? '', reference_number: f.name }) }
 }
@@ -255,8 +255,8 @@ function DocumentLibrary({ fleetOnly, archive }: { fleetOnly: boolean; archive?:
 
   // The open booking's own folder row: its reference, status and client.
   const [bookingInfo, setBookingInfo] = useState<DocumentFolder | null>(null)
-  // The number in the address → the booking (same account check as opening it;
-  // an older id link is rewritten to the number). undefined while looking it up.
+  // The code in the address → the booking (same account check as opening it;
+  // an older number or id link is rewritten to the code). undefined while looking it up.
   const bookingResolved = useResolvedBookingKey(nav.level === 'booking' ? nav.bookingKey : null)
   const bookingIdOpen = nav.level === 'booking' ? bookingResolved ?? null : null
   // Not found or not this account's: the hook said so; go back to the top.

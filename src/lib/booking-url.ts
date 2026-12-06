@@ -3,18 +3,20 @@
 import { useEffect, useState } from 'react'
 import authApi from '@/lib/api/auth.api'
 import { appToast } from '@/lib/toast'
+import { maskId, unmaskId } from '@/lib/masked-id'
 
 /**
- * Bookings in web addresses (user 2026-11-16: no internal ids in a URL).
+ * Bookings in web addresses (user 2026-11-16: no internal ids in a URL;
+ * 2026-12-06: no booking number either).
  *
- * A link names a booking by its number without "BK-": `?booking=202611-00193`
- * (YYYYMM in Philippine time + that month's count; the database trigger
- * trg_booking_reference resets the count each month). The server turns it back
- * into the booking (GET /booking/resolve/:ref) after the same account check as
- * opening the booking, so another company's number reads as "not found".
+ * A link names a booking by a masked code: `?booking=Xk3p9QaLm2…` (the
+ * booking_id through lib/masked-id.ts, kind 'booking'). It is decoded here and
+ * the booking read with GET /booking/:id, which runs the account check, so
+ * another company's booking reads as "not found".
  *
- * Older links (notifications already sent, emails, bookmarks) carry the
- * internal id; they still open, and the address is rewritten to the number.
+ * Older links still open and the address is rewritten to the code: ones with
+ * the number (`?booking=202611-00193`, 2026-11-16 to 2026-12-06; resolved by
+ * GET /booking/resolve/:ref) and ones with the raw internal id.
  *
  * The backend has the same rule in lib/booking-ref.ts; keep the two in step.
  */
@@ -22,13 +24,17 @@ import { appToast } from '@/lib/toast'
 const URL_KEY = /^(?:BK-)?(\d{6})-(\d{1,9})$/i
 const UUID    = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** What goes after `?booking=`: `202611-00193`. Falls back to the id only when a booking has no number. */
+/**
+ * What goes after `?booking=`: the masked code. A row without a usable id
+ * (shouldn't happen) falls back to its number so the link still opens.
+ */
 export function bookingUrlKey(b: { reference_number?: string | null; booking_id: string }): string {
+  if (UUID.test(b.booking_id)) return maskId('booking', b.booking_id)
   const m = b.reference_number ? URL_KEY.exec(b.reference_number.trim()) : null
   return m ? `${m[1]}-${m[2].padStart(5, '0')}` : b.booking_id
 }
 
-/** `?booking=` (or another name) with the booking's number, URL-encoded. */
+/** `?booking=` (or another name) with the booking's code, URL-encoded. */
 export function bookingQuery(b: { reference_number?: string | null; booking_id: string }, name = 'booking'): string {
   return `?${name}=${encodeURIComponent(bookingUrlKey(b))}`
 }
@@ -57,9 +63,10 @@ export function resolveBookingKey(raw: string): Promise<Resolved | null> {
   if (hit) return hit
 
   let p: Promise<Resolved | null>
-  if (UUID.test(key)) {
-    // An older link: read the booking for its number.
-    p = authApi.get(`/booking/${encodeURIComponent(key)}`)
+  // The code (or an older link's raw id) names the booking directly.
+  const id = unmaskId('booking', key)
+  if (id) {
+    p = authApi.get(`/booking/${encodeURIComponent(id)}`)
       .then((res) => {
         const b = res.data?.data as { booking_id?: string; reference_number?: string | null } | undefined
         return b?.booking_id ? { id: b.booking_id, key: bookingUrlKey({ booking_id: b.booking_id, reference_number: b.reference_number }) } : null

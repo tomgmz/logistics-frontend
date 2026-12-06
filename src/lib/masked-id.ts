@@ -16,13 +16,13 @@ import { useEffect } from 'react'
  * Older links (notifications already sent, bookmarks) carry the raw id; they
  * still open, and useTidyIdParam rewrites the address to the code.
  *
- * Bookings use their number instead (lib/booking-url.ts).
+ * Bookings use kind 'booking' through lib/booking-url.ts (bookingQuery).
  *
  * The backend has the same coder in lib/masked-id.ts (links in notifications);
  * keep the two byte-for-byte in step.
  */
 
-export type MaskedKind = 'client' | 'vehicle' | 'report' | 'request' | 'issue' | 'conversation'
+export type MaskedKind = 'client' | 'vehicle' | 'report' | 'request' | 'issue' | 'conversation' | 'booking'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CODE = /^[A-Za-z0-9_-]{22}$/
