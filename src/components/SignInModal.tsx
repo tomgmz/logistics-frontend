@@ -253,17 +253,31 @@ function secondsUntil(expiry: number): number {
 }
 
 /**
- * When a temporary lock ends: the server's locked_until, else the minutes the
+ * When a temporary lock ends, on this page's clock. The server's seconds left
+ * come first: they don't depend on the device clock, which made a 3-minute lock
+ * show 5:50 on a PC whose clock was behind (2026-12-06). locked_until is only
+ * for a server that doesn't send them yet. Capped at one lock's length.
+ */
+function lockExpiryFrom(status: { locked_seconds?: number; locked_until?: string }): number {
+  if (typeof status.locked_seconds === 'number' && status.locked_seconds > 0) {
+    return now() + Math.min(status.locked_seconds, LOCK_FALLBACK_MINS * 60) * 1000
+  }
+  if (status.locked_until) {
+    const expiry = new Date(status.locked_until).getTime()
+    if (Number.isFinite(expiry)) return Math.min(expiry, now() + LOCK_FALLBACK_MINS * 60 * 1000)
+  }
+  return 0
+}
+
+/**
+ * When a temporary lock ends: the server's seconds left, else the minutes the
  * lock message names ("locked for 3 minutes", "try again in 2 minutes"), else
  * the usual lock length. Never in the past, so the countdown can't end at once.
  */
 async function fetchLockExpiry(email: string, message: string): Promise<number> {
   try {
-    const status = await getAuthStatus(email)
-    if (status.locked_until) {
-      const expiry = new Date(status.locked_until).getTime()
-      if (Number.isFinite(expiry) && expiry > now()) return expiry
-    }
+    const expiry = lockExpiryFrom(await getAuthStatus(email))
+    if (expiry > now()) return expiry
   } catch {
     // fall through to the message / default below
   }
@@ -684,7 +698,7 @@ function OtpStep({
     if (status.permanent) {
       setLockState('permanent')
     } else if (status.locked_until) {
-      const expiry = new Date(status.locked_until).getTime()
+      const expiry = lockExpiryFrom(status)
       lockExpiresAt.current = expiry
       setLockState('temporary')
       setLockRemaining(Math.max(0, Math.floor((expiry - now()) / 1000)))
@@ -1018,7 +1032,7 @@ function PasswordStep({
         if (status.permanent) {
           setLockState('permanent')
         } else if (status.locked_until) {
-          const expiry = new Date(status.locked_until).getTime()
+          const expiry = lockExpiryFrom(status)
           lockExpiresAt.current = expiry
           setLockState('temporary')
           setLockRemaining(Math.max(0, Math.floor((expiry - now()) / 1000)))
