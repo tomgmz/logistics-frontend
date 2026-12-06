@@ -92,7 +92,7 @@ for (const { tag, portal } of STAFF) {
       await page.waitForLoadState('networkidle')
       console.log(`${portal} dashboard: ${await expectLinksMasked(page)} booking links checked`)
     })
-    expect(problems.pageErrors).toEqual([])
+    expect(problems.pageErrors, problems.pageErrors.join(' | ')).toEqual([])
     expect(problems.serverErrors).toEqual([])
   })
 }
@@ -131,7 +131,7 @@ test('admin: Document Management, Transaction History, Transit Tracking and the 
     await page.waitForLoadState('networkidle')
     console.log(`admin dashboard: ${await expectLinksMasked(page)} booking links checked`)
   })
-  expect(problems.pageErrors).toEqual([])
+  expect(problems.pageErrors, problems.pageErrors.join(' | ')).toEqual([])
   expect(problems.serverErrors).toEqual([])
 })
 
@@ -176,6 +176,6 @@ test('client: history, tracking and dashboard', async ({ page }) => {
     await page.waitForLoadState('networkidle')
     console.log(`client dashboard: ${await expectLinksMasked(page)} booking links checked`)
   })
-  expect(problems.pageErrors).toEqual([])
+  expect(problems.pageErrors, problems.pageErrors.join(' | ')).toEqual([])
   expect(problems.serverErrors).toEqual([])
 })

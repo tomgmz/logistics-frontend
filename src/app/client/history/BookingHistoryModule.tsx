@@ -176,7 +176,7 @@ type View = 'list' | 'detail'
 // reports it up. Isolated so useSearchParams sits under its own Suspense boundary.
 function DeepLinkReader({ onId }: { onId: (id: string | null) => void }) {
   const searchParams = useSearchParams()
-  // ?booking=202611-00193 (older links: the id).
+  // ?booking=<code> (older links: the number or the id).
   const id = useResolvedBookingKey(searchParams.get('booking'))
   useEffect(() => { onId(id ?? null) }, [id, onId])
   return null

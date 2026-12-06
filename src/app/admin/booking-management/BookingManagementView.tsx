@@ -1136,7 +1136,7 @@ interface BookingManagementViewProps {
   roleView?: BookingRoleView
 }
 
-// Reads the ?booking=202611-00193 deep-link (a notification tap; older links
+// Reads the ?booking=<code> deep-link (a notification tap; older links
 // carry the id) and opens that booking's detail once. Isolated so
 // useSearchParams sits under its own Suspense boundary, as this view has
 // several role-specific page entry points.

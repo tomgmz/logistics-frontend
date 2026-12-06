@@ -39,8 +39,8 @@ function ResubmitLoader({ onLoaded, onLoading }: {
   onLoading: (loading: boolean) => void
 }) {
   const router       = useRouter()
-  // ?resubmit=202611-00193 (older links: the id) corrects a rejected booking;
-  // ?edit=202611-00193 changes one still waiting for approval (2026-11-27).
+  // ?resubmit=<code> (older links: the number or the id) corrects a rejected booking;
+  // ?edit=<code> changes one still waiting for approval (2026-11-27).
   // undefined = still looking it up.
   const params       = useSearchParams()
   const editKey      = params.get('edit')

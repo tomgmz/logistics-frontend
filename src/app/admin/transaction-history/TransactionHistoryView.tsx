@@ -94,7 +94,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 // Reports ?booking=<id>. Isolated so useSearchParams sits under its own
 // Suspense boundary.
 function BookingDeepLink({ onBooking }: { onBooking: (id: string | null) => void }) {
-  // ?booking=202611-00193 (older links: the id).
+  // ?booking=<code> (older links: the number or the id).
   const key = useSearchParams()?.get('booking') ?? null
   const id  = useResolvedBookingKey(key)
   // Not found: useResolvedBookingKey says so.

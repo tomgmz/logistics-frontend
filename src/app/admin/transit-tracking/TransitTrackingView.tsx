@@ -224,7 +224,7 @@ function FitBounds({ fitKey, points }: { fitKey: string | null; points: { lat: n
 }
 
 /**
- * initialBookingKey: `?booking=202611-00193` from the address (Booking
+ * initialBookingKey: `?booking=<code>` (masked, lib/booking-url.ts) from the address (Booking
  * Management's "Track the live location in Transit Tracking" link), opened on
  * its own route as a tap on the list does.
  */

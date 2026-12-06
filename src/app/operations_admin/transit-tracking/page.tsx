@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: 'Transit Tracking',
 }
 
-/** `?booking=202611-00193` opens that booking's route (Booking Management's link). */
+/** `?booking=<code>` (masked, lib/booking-url.ts) opens that booking's route (Booking Management's link). */
 export default async function OpsManagerTransitTracking({
   searchParams,
 }: {

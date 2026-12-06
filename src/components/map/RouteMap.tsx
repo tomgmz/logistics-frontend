@@ -178,7 +178,7 @@ function EmptyMapState() {
   )
 }
 
-/** initialBookingId: the key from the address, `202611-00193` (older links: the id). */
+/** initialBookingId: the key from the address, the masked code (older links: the number or the id). */
 export default function RouteMap({ initialBookingId }: { initialBookingId?: string }) {
   const startId  = useResolvedBookingKey(initialBookingId)
   const routeMap = useRouteMap(startId ?? null)
