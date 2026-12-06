@@ -8,7 +8,7 @@ import { pauseReasonLabel } from '@/lib/pause-reasons'
 import { Tip } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { hasOpenClientIssue } from './ProblemReportedBadge'
-import { isPartlyFailed } from './PartlyFailedBadge'
+import { isPartlyFailed, partlyFailedHint } from './PartlyFailedBadge'
 import { resubmissionsOf } from './ResubmittedBadge'
 import { delayOf } from './DelayedBadge'
 
@@ -125,10 +125,7 @@ export function subTagsOf(b: Record<string, unknown>, { staff = false }: { staff
       hint: `The driver reported ${kind?.phrase ?? 'an emergency'}${driverReport.note ? `: ${driverReport.note}` : ''}${more}. Open in Reports until resolved.` })
   }
   if (isPartlyFailed(b)) {
-    const dests  = Array.isArray(b.booking_destinations) ? b.booking_destinations as Array<{ status?: string | null }> : []
-    const failed = dests.filter((d) => d?.status === 'failed').length
-    tags.push({ key: 'partly_failed', label: 'Partly Failed', color: RED,
-      hint: dests.length ? `${failed} of ${dests.length} drop-offs could not be delivered` : 'Some drop-offs could not be delivered' })
+    tags.push({ key: 'partly_failed', label: 'Partly Failed', color: RED, hint: partlyFailedHint(b) })
   }
   if (hasOpenClientIssue(b)) {
     const note = typeof b.client_issue_note === 'string' ? b.client_issue_note : null
