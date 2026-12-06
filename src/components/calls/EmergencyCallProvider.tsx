@@ -65,6 +65,9 @@ export default function EmergencyCallProvider() {
   const roomRef     = useRef<Room | null>(null)
   const audioHost   = useRef<HTMLDivElement | null>(null)
   const dismissed   = useRef<Set<string>>(new Set())
+  /** The call this browser is on, read by the realtime handler. */
+  const activeIdRef = useRef<string | null>(null)
+  useEffect(() => { activeIdRef.current = active?.call.call_id ?? null }, [active?.call.call_id])
 
   const dropRinging = useCallback((callId: string) => {
     setRinging((list) => list.filter((c) => c.call_id !== callId))
@@ -74,20 +77,6 @@ export default function EmergencyCallProvider() {
     if (!call?.call_id || dismissed.current.has(call.call_id)) return
     setRinging((list) => (list.some((c) => c.call_id === call.call_id) ? list : [call, ...list]))
   }, [])
-
-  // Live: incoming calls, and the server saying a call was taken or closed.
-  useEffect(() => {
-    if (!userId) return
-
-    emergencyCallService.ringing().then((calls) => calls.forEach(addRinging)).catch(() => {})
-
-    // Shared, ref-counted channel (sharedBroadcast).
-    return subscribeBroadcast(`calls:user:${userId}`, {
-      incoming_call: (p) => addRinging(p as IncomingCall),
-      call_taken:    (p) => dropRinging((p as { call_id: string }).call_id),
-      call_closed:   (p) => dropRinging((p as { call_id: string }).call_id),
-    })
-  }, [userId, addRinging, dropRinging])
 
   // Drop ringers that outlived any real ring, in case a close event was missed.
   useEffect(() => {
@@ -114,8 +103,36 @@ export default function EmergencyCallProvider() {
 
   const endedBy = useCallback((note: string) => {
     teardownRoom()
-    setActive((a) => (a ? { ...a, phase: 'ended', note } : a))
+    // Keep the first reason: "You ended the call" must not become "The driver hung up".
+    setActive((a) => (a && a.phase !== 'ended' ? { ...a, phase: 'ended', note } : a))
   }, [teardownRoom])
+
+  // Live: incoming calls, and the server saying a call was taken or closed.
+  useEffect(() => {
+    if (!userId) return
+
+    emergencyCallService.ringing().then((calls) => calls.forEach(addRinging)).catch(() => {})
+
+    // Shared, ref-counted channel (sharedBroadcast).
+    return subscribeBroadcast(`calls:user:${userId}`, {
+      incoming_call: (p) => addRinging(p as IncomingCall),
+      call_taken:    (p) => dropRinging((p as { call_id: string }).call_id),
+      call_closed:   (p) => {
+        const { call_id, reason } = p as { call_id: string; reason?: string }
+        dropRinging(call_id)
+        // The server closing the call is the source of truth. LiveKit's own
+        // "participant left" can lag 20+ seconds when the phone drops off
+        // without a clean leave (weak signal, app swiped away).
+        if (call_id === activeIdRef.current) {
+          endedBy(
+            reason === 'hangup'    ? 'The driver hung up.'
+            : reason === 'fell_back' ? 'The driver switched to a phone call.'
+            : 'The call ended.',
+          )
+        }
+      },
+    })
+  }, [userId, addRinging, dropRinging, endedBy])
 
   const answer = useCallback(async (call: IncomingCall) => {
     if (answering || active) return
