@@ -53,6 +53,11 @@ const BTN =
  * the render target, they take over every IT Administrator power and the
  * outgoing account is archived. Nobody is chosen: there is one General Manager.
  *
+ * Start Handover for them (2026-12-06): with nothing open and the IT
+ * Administrator active, the General Manager can start their normal 30-day
+ * handover (e.g. a resignation letter they did not enter). Not a takeover: the
+ * IT Administrator is emailed, keeps their account, and can Cancel Handover.
+ *
  * Emergency takeover (2026-11-27): with nothing open, the General Manager's
  * panel shows the IT Administrator on record and **Take Over IT Administrator**
  * (a reason, then the IT Administrator is emailed and has the waiting period to
@@ -84,15 +89,18 @@ function personName(p: { first_name: string | null; last_name: string | null; em
 }
 export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolean }) {
   const [status,  setStatus]  = useState<ITAdminHandoverStatus | null>(null)
-  const [form,    setForm]    = useState<'start' | 'add' | 'seat' | null>(null)
+  const [form,    setForm]    = useState<'start' | 'add' | 'seat' | 'start-for' | null>(null)
   const [pending, setPending] = useState<PendingStep | null>(null)
 
   // A failed read says so instead of leaving the dashboard silently without the
   // panel (it hid a 403 on 2026-11-27).
   const [failed, setFailed] = useState(false)
+  // When the status was read: day counts are worked out from it, not from a
+  // clock read during render.
+  const [loadedAt, setLoadedAt] = useState(0)
   const load = useCallback(() => {
     itAdminService.handoverStatus()
-      .then((s) => { setStatus(s); setFailed(false) })
+      .then((s) => { setStatus(s); setLoadedAt(Date.now()); setFailed(false) })
       .catch(() => setFailed(true))
   }, [])
 
@@ -146,6 +154,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
         mode={form ?? 'start'}
         renderDays={status.render_days}
         forGm={status.viewer === 'standin'}
+        itAdminName={status.seat ? personName(status.seat) : undefined}
         onClose={() => setForm(null)}
         onDone={load}
       />
@@ -181,6 +190,10 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
                   <span className="font-normal text-[#818181]">({SEAT_STATUS[seat.status] ?? seat.status}, {ago(seat.last_login_at)})</span>
                 </p>
                 <p className="text-[#818181]">
+                  {seat.status === 'active' && (
+                    <>Resigned but hasn&apos;t started their handover? Start it for them: the normal {status.render_days}-day
+                    render, they keep their account and can cancel it. </>
+                  )}
                   Can&apos;t reach them? Take over the role: they are emailed and have {waitDays} days to cancel; then you
                   get the IT Administrator pages and can add the new one. Dismissed, or their account stolen? Deactivate
                   their access now instead.
@@ -195,6 +208,12 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
           </div>
           {seat ? (
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+              {seat.status === 'active' && (
+                <button type="button" onClick={() => setForm('start-for')}
+                  className={`${BTN} border-[#4df9ed] text-[#4df9ed] [@media(hover:hover)]:hover:bg-[#4df9ed]/10`}>
+                  <ArrowLeftRight size={15} /> Start Handover
+                </button>
+              )}
               <button type="button" onClick={() => setPending(takeoverStep)}
                 className={`${BTN} border-[#ff7a30] text-[#ff7a30] [@media(hover:hover)]:hover:bg-[#ff7a30]/10`}>
                 <ShieldAlert size={15} /> Take Over IT Administrator
@@ -238,7 +257,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
     )
   }
 
-  const now      = Date.now()
+  const now      = loadedAt
   const left     = daysBetween(now, h.render_due_at)
   const s        = h.successor
   const sName    = s ? [s.first_name, s.last_name].filter(Boolean).join(' ') || s.email : null

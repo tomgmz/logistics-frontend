@@ -70,23 +70,35 @@ export default function ItAdminTransitionModal({
   onClose,
   onDone,
   forGm = false,
+  itAdminName,
 }: {
   open:        boolean
-  /** 'seat': the General Manager adds an IT Administrator when there is none at all (2026-11-27). */
-  mode:        'start' | 'add' | 'seat'
+  /**
+   * 'seat': the General Manager adds an IT Administrator when there is none at all (2026-11-27).
+   * 'start-for': the General Manager starts the IT Administrator's normal handover for them (2026-12-06).
+   */
+  mode:        'start' | 'add' | 'seat' | 'start-for'
   /** The render target in days, from the API. */
   renderDays?: number
   onClose:     () => void
   onDone:      () => void | Promise<void>
   /** The General Manager adding the new IT Administrator (2026-11-27): their wording. */
   forGm?:      boolean
+  /** 'start-for': the IT Administrator whose handover is started. */
+  itAdminName?: string
 }) {
+  // Both start a handover (reason on the confirm, replacement optional).
+  const starting = mode === 'start' || mode === 'start-for'
+  const who = itAdminName || 'the IT Administrator'
   const [form,       setForm]       = useState<FormState>(EMPTY)
   const [errors,     setErrors]     = useState<Record<string, string>>({})
   const [confirming, setConfirming] = useState(false)
   // Start mode only: the replacement is already known, so add them now.
   const [withSuccessor, setWithSuccessor] = useState(false)
-  const needsSuccessor = mode !== 'start' || withSuccessor
+  // Continue also asks the server whether the email and mobile are free
+  // (2026-12-06), so every field is checked before the password step.
+  const [checking, setChecking] = useState(false)
+  const needsSuccessor = !starting || withSuccessor
   // Closing with anything typed asks first (user 2026-11-27); the steps below
   // already ask before they save.
   const guard = useFormGuard(open && (withSuccessor || Object.values(form).some((v) => !!String(v).trim())))
@@ -119,8 +131,12 @@ export default function ItAdminTransitionModal({
     phone:       form.phone ? attachCountryCode(form.phone) : '',
   })
 
-  /** Validate the replacement's details (when given), then ask for confirmation. */
-  const handleReview = () => {
+  /**
+   * Validate every field of the replacement (when given), including on the
+   * server that the email and mobile are not used by another account, and
+   * only then ask for the password.
+   */
+  const handleReview = async () => {
     if (needsSuccessor) {
       // Same schema as any IT Admin account.
       const found = validateForm('it-admins', false, payload())
@@ -128,6 +144,20 @@ export default function ItAdminTransitionModal({
       if (confirmError) found.confirm_email = confirmError
       setErrors(found)
       if (Object.keys(found).length > 0) return
+
+      setChecking(true)
+      try {
+        const check = await itAdminService.checkSuccessor({ email: payload().email, phone: payload().phone || undefined })
+        const taken: Record<string, string> = {}
+        if (check.email_message) taken.email = check.email_message
+        if (check.phone_message) taken.phone = check.phone_message
+        if (Object.keys(taken).length > 0) { setErrors(taken); return }
+      } catch {
+        appToast.error('Could not check the email and mobile number. Check your connection and try again.')
+        return
+      } finally {
+        setChecking(false)
+      }
     }
     setConfirming(true)
   }
@@ -136,12 +166,15 @@ export default function ItAdminTransitionModal({
   const submit = async (password: string, reason: string) => {
     await (mode === 'start'
       ? itAdminService.startHandover({ reason, successor: needsSuccessor ? payload() : null }, password)
+      : mode === 'start-for' ? itAdminService.startHandoverFor({ reason, successor: needsSuccessor ? payload() : null }, password)
       : mode === 'seat' ? itAdminService.addToEmptySeat(payload(), password)
       : itAdminService.addSuccessor(payload(), password))
   }
 
   const done = async () => {
-    appToast.success(mode === 'start' ? 'Handover started. Your render time has begun.' : forGm ? 'New IT Administrator added.' : 'Replacement added.')
+    appToast.success(mode === 'start' ? 'Handover started. Your render time has begun.'
+      : mode === 'start-for' ? `Handover started for ${who}. They were emailed and can cancel it.`
+      : forGm ? 'New IT Administrator added.' : 'Replacement added.')
     if (needsSuccessor) {
       // Said separately: the replacement must act on this, and it is what ends the handover.
       appToast.info(
@@ -176,11 +209,13 @@ export default function ItAdminTransitionModal({
               <div className="flex items-start justify-between gap-4 border-b border-[#2a2a2a] px-6 py-4">
                 <div>
                   <h2 className="text-lg font-bold text-white">
-                    {mode === 'start' ? 'Start the Handover' : forGm ? 'Add the New IT Administrator' : 'Add Your Replacement'}
+                    {mode === 'start' ? 'Start the Handover' : mode === 'start-for' ? `Start ${who}'s Handover` : forGm ? 'Add the New IT Administrator' : 'Add Your Replacement'}
                   </h2>
                   <p className="mt-0.5 text-[13px] text-[#818181]">
                     {mode === 'start'
                       ? 'Begin your render time. Add your replacement now or once you have one.'
+                      : mode === 'start-for'
+                      ? 'For a resignation the IT Administrator has not entered themselves. Add the replacement now or later.'
                       : forGm ? 'Create the account of the person taking over the IT Administrator role.' : 'Create the account of the person taking over from you.'}
                   </p>
                 </div>
@@ -198,7 +233,14 @@ export default function ItAdminTransitionModal({
                 <div className="flex gap-3 rounded-xl border border-yellow-500/25 bg-yellow-500/[0.07] px-4 py-3">
                   <ShieldAlert size={16} className="mt-0.5 shrink-0 text-yellow-400" />
                   <div className="text-[13px] leading-relaxed text-yellow-200/80">
-                    {mode === 'seat' ? (
+                    {mode === 'start-for' ? (
+                      <>
+                        Their <span className="font-semibold">{renderDays}-day render time</span> starts now. They are
+                        emailed and notified at once, keep their account and every IT Administrator page until the
+                        replacement signs in and sets their own password, and can cancel the handover if they are not
+                        leaving. The Company Administrators are told.
+                      </>
+                    ) : mode === 'seat' ? (
                       <>
                         There is no IT Administrator right now. The new one is emailed a temporary password (valid 7
                         days) and has the IT Administrator pages once they sign in and set their own.
@@ -222,11 +264,11 @@ export default function ItAdminTransitionModal({
                   </div>
                 </div>
 
-                {mode === 'start' && (
+                {starting && (
                   <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-white">
                     <input type="checkbox" checked={withSuccessor} onChange={(e) => setWithSuccessor(e.target.checked)}
                       className="h-4 w-4 accent-[#4df9ed]" />
-                    I already have my replacement
+                    {mode === 'start-for' ? 'The replacement is already known' : 'I already have my replacement'}
                   </label>
                 )}
 
@@ -276,10 +318,11 @@ export default function ItAdminTransitionModal({
                   Cancel
                 </button>
                 <button
-                  onClick={handleReview}
+                  onClick={() => void handleReview()}
+                  disabled={checking}
                   className="flex items-center gap-2 rounded-xl bg-[#4df9ed] px-5 py-2 text-sm font-semibold text-[#0a0a0a] transition hover:bg-[#7bfbf5] active:scale-95 disabled:opacity-40"
                 >
-                  Continue
+                  {checking ? 'Checking…' : 'Continue'}
                 </button>
               </div>
             </motion.div>
@@ -291,9 +334,13 @@ export default function ItAdminTransitionModal({
       <PasswordConfirmModal
         open={confirming}
         title={mode === 'start' ? 'Start the handover?'
+          : mode === 'start-for' ? `Start ${who}'s handover?`
           : forGm ? `Add ${successorName || 'this person'} as the new IT Administrator?`
           : `Add ${successorName || 'this person'} as your replacement?`}
-        description={mode === 'start'
+        description={mode === 'start-for'
+          ? `${who}'s ${renderDays}-day render time starts now. They are emailed and can cancel it; their account closes only when the replacement sets their password.` +
+            (needsSuccessor ? ` ${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password.` : '')
+          : mode === 'start'
           ? `Your ${renderDays}-day render time starts now. ` +
             (needsSuccessor
               ? `${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password; when they sign in and set their own, your account is archived.`
@@ -301,13 +348,13 @@ export default function ItAdminTransitionModal({
           : forGm
             ? `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends.`
             : `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends and your account is archived.`}
-        reason={mode === 'start' ? {
+        reason={starting ? {
           label:       'Reason for the handover',
           placeholder: 'e.g. Resignation effective 30 November.',
           tooShort:    'Give a reason of at least 10 characters. It goes on the audit record.',
         } : undefined}
-        confirmLabel={mode === 'start' ? 'Start Handover' : forGm ? 'Add IT Administrator' : 'Add Replacement'}
-        busyLabel={mode === 'start' ? 'Starting…' : 'Adding…'}
+        confirmLabel={starting ? 'Start Handover' : forGm ? 'Add IT Administrator' : 'Add Replacement'}
+        busyLabel={starting ? 'Starting…' : 'Adding…'}
         run={submit}
         onClose={() => setConfirming(false)}
         onDone={() => void done()}

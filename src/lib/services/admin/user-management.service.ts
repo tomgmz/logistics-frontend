@@ -213,6 +213,9 @@ export const itAdminService = {
   /** Start the 30-day render; with `successor`, also add them now. */
   startHandover: (p: { reason: string; successor?: ITAdminSuccessorPayload | null }, password: string) =>
     post<unknown>(`${B}/it-admins/handover/start`, { ...p, password }),
+  /** Continue on the replacement form: is the email or mobile number already used? (2026-12-06) */
+  checkSuccessor: (p: { email: string; phone?: string }) =>
+    post<{ email_message: string | null; phone_message: string | null }>(`${B}/it-admins/handover/successor/check`, p),
   /** Add the replacement later (an account with an emailed temporary password). */
   addSuccessor: (p: ITAdminSuccessorPayload, password: string) =>
     post<AdminUser>(`${B}/it-admins/handover/successor`, { ...p, password }),
@@ -223,6 +226,9 @@ export const itAdminService = {
   /** Stop the handover before anyone confirmed; the IT Administrator keeps the role. */
   cancelHandover: (password: string) => post<unknown>(`${B}/it-admins/handover/cancel`, { password }),
   /** General Manager: ask to take over an IT Administrator who can't be reached (3-day wait they can cancel). */
+  /** General Manager: start the IT Administrator's normal 30-day handover for them (2026-12-06). */
+  startHandoverFor: (p: { reason: string; successor?: ITAdminSuccessorPayload | null }, password: string) =>
+    post<unknown>(`${B}/it-admins/handover/start-for`, { ...p, password }),
   startTakeover: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/takeover`, { reason, password }),
   /** General Manager: revoke the IT Administrator at once (2026-12-01). */
   revokeNow: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/revoke`, { reason, password }),
