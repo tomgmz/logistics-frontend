@@ -245,6 +245,33 @@ function approverLabel(role?: string | null): string {
   return 'IT Administrator'
 }
 
+/** The server's lock length when nothing better is known (ACCOUNT_LOCK_MINS). */
+const LOCK_FALLBACK_MINS = 3
+
+function secondsUntil(expiry: number): number {
+  return Math.max(0, Math.floor((expiry - now()) / 1000))
+}
+
+/**
+ * When a temporary lock ends: the server's locked_until, else the minutes the
+ * lock message names ("locked for 3 minutes", "try again in 2 minutes"), else
+ * the usual lock length. Never in the past, so the countdown can't end at once.
+ */
+async function fetchLockExpiry(email: string, message: string): Promise<number> {
+  try {
+    const status = await getAuthStatus(email)
+    if (status.locked_until) {
+      const expiry = new Date(status.locked_until).getTime()
+      if (Number.isFinite(expiry) && expiry > now()) return expiry
+    }
+  } catch {
+    // fall through to the message / default below
+  }
+  const named = /(\d+)\s*minute/i.exec(message)
+  const mins  = named ? Number(named[1]) : LOCK_FALLBACK_MINS
+  return now() + (mins > 0 ? mins : LOCK_FALLBACK_MINS) * 60 * 1000
+}
+
 function PermanentLockScreen({
   onBack,
   onRequestReset,
@@ -769,24 +796,13 @@ function OtpStep({
       if (startRateLimitCooldown(err)) return
       const message = extractErrorMessage(err, 'Invalid or expired code. Please try again.')
       const detected = classifyError(message)
-      setError(message)
-      setLockState(detected)
       setOtp(Array(OTP_LENGTH).fill(''))
-
-      if (detected === 'temporary') {
-        try {
-          const status = await getAuthStatus(email)
-          if (status.locked_until) {
-            const expiry = new Date(status.locked_until).getTime()
-            lockExpiresAt.current = expiry
-            setLockRemaining(Math.max(0, Math.floor((expiry - now()) / 1000)))
-          }
-        } catch {
-          const expiry = now() + 3 * 60 * 1000
-          lockExpiresAt.current = expiry
-          setLockRemaining(3 * 60)
-        }
-      }
+      // The lock's end time must be known before the countdown starts, or its
+      // first tick reads an end time of 0 and clears the lock at once.
+      if (detected === 'temporary') lockExpiresAt.current = await fetchLockExpiry(email, message)
+      setError(message)
+      if (detected === 'temporary') setLockRemaining(secondsUntil(lockExpiresAt.current))
+      setLockState(detected)
 
       if (detected === 'none') focusInput(0)
     } finally {
@@ -1067,24 +1083,13 @@ function PasswordStep({
         return
       }
       const detected = classifyError(message)
-      setError(message)
-      setLockState(detected)
       setPassword('')
-
-      if (detected === 'temporary') {
-        try {
-          const status = await getAuthStatus(email)
-          if (status.locked_until) {
-            const expiry = new Date(status.locked_until).getTime()
-            lockExpiresAt.current = expiry
-            setLockRemaining(Math.max(0, Math.floor((expiry - now()) / 1000)))
-          }
-        } catch {
-          const expiry = now() + 3 * 60 * 1000
-          lockExpiresAt.current = expiry
-          setLockRemaining(3 * 60)
-        }
-      }
+      // The lock's end time must be known before the countdown starts, or its
+      // first tick reads an end time of 0 and clears the lock at once.
+      if (detected === 'temporary') lockExpiresAt.current = await fetchLockExpiry(email, message)
+      setError(message)
+      if (detected === 'temporary') setLockRemaining(secondsUntil(lockExpiresAt.current))
+      setLockState(detected)
     } finally {
       // on success keep the button disabled until the modal leaves this step
       if (!succeeded) {
