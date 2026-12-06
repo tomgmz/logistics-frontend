@@ -1,12 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeftRight, Ban, Clock, Mail, RotateCcw, ShieldAlert, UserPlus, UserX, XCircle } from 'lucide-react'
+import { ArrowLeftRight, Ban, Clock, LogOut, Mail, RotateCcw, ShieldAlert, UserPlus, UserX, XCircle } from 'lucide-react'
 import ItAdminTransitionModal from '@/components/admin/ItAdminTransitionModal'
 import PasswordConfirmModal, { type PasswordConfirmReason } from '@/components/admin/PasswordConfirmModal'
 import { itAdminService, type ITAdminHandoverStatus } from '@/lib/services/admin/user-management.service'
 import { appToast } from '@/lib/toast'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
+import { logout } from '@/lib/api/auth.api'
+import { unregisterWebPush } from '@/lib/push/web-push'
+import { useAuthStore } from '@/lib/store/auth.store'
 
 /** A moment as a Manila date, e.g. "Nov 23, 2026, 3:15 PM". */
 function formatPh(iso: string) {
@@ -43,8 +46,12 @@ const BTN =
  *   rendering, no one  → render target / overdue, Add your replacement, Cancel
  *   replacement added  → waiting for them to set a password, Resend, Replace, Cancel
  *
- * When the replacement sets their password the handover ends and this account
- * is archived and signed out, so there is no "done" state to draw.
+ *   handed over        → the replacement holds the role; this account keeps
+ *                        access until the render date (2026-12-06, it used to
+ *                        be archived the moment they confirmed), Finish Handover
+ *                        to leave sooner. The new IT Administrator's panel says
+ *                        who still has access and until when, with End Their
+ *                        Access.
  *
  * The General Manager (2026-11-27; it was a named Company Administrator before)
  * handles the handover whenever the IT Administrator is not there: the same
@@ -90,9 +97,12 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
   // A failed read says so instead of leaving the dashboard silently without the
   // panel (it hid a 403 on 2026-11-27).
   const [failed, setFailed] = useState(false)
+  // When the status was read: day counts are worked out from it, not from a
+  // clock read during render.
+  const [loadedAt, setLoadedAt] = useState(0)
   const load = useCallback(() => {
     itAdminService.handoverStatus()
-      .then((s) => { setStatus(s); setFailed(false) })
+      .then((s) => { setStatus(s); setLoadedAt(Date.now()); setFailed(false) })
       .catch(() => setFailed(true))
   }, [])
 
@@ -216,10 +226,77 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
     )
   }
 
-  // Holding the role, no handover.
-  if (!h) {
+  // Handed over: the replacement holds the role, this account keeps access
+  // until the render date (2026-12-06).
+  if (!h && status.rendering) {
+    const until = status.rendering.render_ends_at
+    const daysLeft = daysBetween(loadedAt, until)
     return (
       <>
+        <div role="status" className="flex flex-col gap-3 rounded-[10px] border border-[#4df9ed]/40 bg-[#4df9ed]/[0.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 text-[13px] leading-relaxed">
+            <p className="font-semibold text-[#4df9ed]">
+              Your replacement has taken over. Your access ends {formatPh(until)}
+              {daysLeft > 0 ? ` (${daysLeft} day${daysLeft === 1 ? '' : 's'} left)` : ''}.
+            </p>
+            <p className="text-[#818181]">
+              Use the time to help the new IT Administrator settle in. Your account closes on that date; finish the
+              handover to leave sooner.
+            </p>
+          </div>
+          <button type="button"
+            onClick={() => setPending({
+              title:        'Finish your handover now?',
+              description:  'Your account is closed and you are signed out everywhere at once. The new IT Administrator keeps the role. This cannot be undone from your side.',
+              confirmLabel: 'Finish Handover',
+              busyLabel:    'Finishing…',
+              tone:         'danger',
+              run:          async (password) => {
+                await itAdminService.finishHandover(password)
+                // The account is closed: leave the portal the same way Sign out does.
+                await unregisterWebPush().catch(() => {})
+                await logout().catch(() => {})
+                useAuthStore.getState().clearUser()
+                localStorage.removeItem('auth-user')
+                window.location.href = '/'
+              },
+              success:      'Handover finished.',
+            })}
+            className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
+            <LogOut size={15} /> Finish Handover
+          </button>
+        </div>
+        {modals}
+      </>
+    )
+  }
+
+  // Holding the role, no handover.
+  if (!h) {
+    const prev = status.predecessors ?? []
+    return (
+      <>
+        {prev.map((p) => (
+          <div key={p.user_id} role="status" className="mb-3 flex flex-col gap-3 rounded-[10px] border border-[#424242] bg-[#1b1b1b] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="min-w-0 text-[13px] leading-relaxed text-[#818181]">
+              <span className="font-semibold text-white">{personName(p)}</span>, the previous IT Administrator, keeps
+              access until {formatPh(p.render_ends_at)} to help you settle in. Their account closes then.
+            </p>
+            <button type="button"
+              onClick={() => setPending({
+                title:        `End ${personName(p)}'s access now?`,
+                description:  'Their account is closed and they are signed out everywhere at once, before their render time ends.',
+                confirmLabel: 'End Access',
+                busyLabel:    'Ending…',
+                tone:         'danger',
+                run:          (password) => itAdminService.endPredecessor(p.user_id, password),
+                success:      `${personName(p)}'s access has ended.`,
+              })}
+              className={`${BTN} border-[#f62626]/60 text-[#f62626] [@media(hover:hover)]:hover:bg-[#f62626]/10`}>
+              <UserX size={15} /> End Their Access
+            </button>
+          </div>
+        ))}
         <div className="flex flex-col gap-3 rounded-[10px] border border-[#424242] bg-[#1b1b1b] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 text-[13px] leading-relaxed">
             <p className="font-semibold text-white">Leaving the role?</p>
@@ -238,7 +315,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
     )
   }
 
-  const now      = Date.now()
+  const now      = loadedAt
   const left     = daysBetween(now, h.render_due_at)
   const s        = h.successor
   const sName    = s ? [s.first_name, s.last_name].filter(Boolean).join(' ') || s.email : null
@@ -347,7 +424,7 @@ export default function ItAdminHandoverPanel({ forGm = false }: { forGm?: boolea
                 {tempLeft !== null && (tempLeft > 0
                   ? ` Their temporary password expires in ${tempLeft} day${tempLeft === 1 ? '' : 's'}.`
                   : ' Their temporary password has expired: resend the sign-in email.')}
-                {' '}When they do, your account is archived and signed out.
+                {' '}When they do, they take over and you keep your access until your render time ends.
               </p>
             ) : (
               <p>

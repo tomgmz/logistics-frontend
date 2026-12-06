@@ -2,14 +2,14 @@
 
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ShieldAlert, X } from 'lucide-react'
+import { RotateCcw, ShieldAlert, X } from 'lucide-react'
 import PasswordConfirmModal from '@/components/admin/PasswordConfirmModal'
-import { itAdminService } from '@/lib/services/admin/user-management.service'
+import { itAdminService, type SuccessorCheck } from '@/lib/services/admin/user-management.service'
 import { useFormGuard } from '@/lib/hooks/useFormGuard'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
 import { validateForm } from '@/lib/validation/user-management.validation'
 import { appToast } from '@/lib/toast'
-import PhoneInputRow, { attachCountryCode } from '@/components/ui/PhoneInputRow'
+import PhoneInputRow, { attachCountryCode, toLocalDigits } from '@/components/ui/PhoneInputRow'
 import { blockPaste, confirmEmailError } from '@/lib/validation/fields'
 
 /**
@@ -19,9 +19,10 @@ import { blockPaste, confirmEmailError } from '@/lib/validation/fields'
  *           "I already have my replacement" adds them in the same step.
  *   add   — add the replacement later, once one is found.
  *
- * The replacement gets an emailed temporary password; the handover ends, and
- * the outgoing account is archived, when they sign in and set their own. Until
- * then the person filling this in stays the IT Administrator, even past 30 days.
+ * The replacement gets an emailed temporary password; the handover ends when
+ * they sign in and set their own. Until then the person filling this in stays
+ * the IT Administrator, even past 30 days; after it they keep their access
+ * until the render date (2026-12-06), or Finish Handover to leave sooner.
  *
  * Every submit goes through a confirm pop-up that asks for the person's own
  * password (2026-12-03); starting also asks for a reason for the audit record.
@@ -86,6 +87,13 @@ export default function ItAdminTransitionModal({
   const [confirming, setConfirming] = useState(false)
   // Start mode only: the replacement is already known, so add them now.
   const [withSuccessor, setWithSuccessor] = useState(false)
+  // Continue checks the email and mobile on the server first (2026-12-06), so a
+  // taken one shows under its field before the password step, not after it.
+  const [checking, setChecking] = useState(false)
+  // The email is an archived IT Administrator's: offered, then chosen, to bring
+  // that same account back instead of a new one.
+  const [archived, setArchived] = useState<SuccessorCheck['archived']>(null)
+  const [reuse,    setReuse]    = useState(false)
   const needsSuccessor = mode !== 'start' || withSuccessor
   // Closing with anything typed asks first (user 2026-11-27); the steps below
   // already ask before they save.
@@ -99,12 +107,29 @@ export default function ItAdminTransitionModal({
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (!open) { setForm(EMPTY); setErrors({}); setConfirming(false); setWithSuccessor(false) }
+    if (!open) { setForm(EMPTY); setErrors({}); setConfirming(false); setWithSuccessor(false); setArchived(null); setReuse(false) }
   }
 
   const set = (key: keyof FormState, value: string) => {
     setForm((f) => ({ ...f, [key]: value }))
     setErrors((e) => ({ ...e, [key]: '' }))
+    // A different email is a different person: the bring-back offer no longer applies.
+    if (key === 'email') { setArchived(null); setReuse(false) }
+  }
+
+  /** Bring the archived IT Administrator back: their details on record fill the empty fields. */
+  const bringBack = () => {
+    if (!archived) return
+    setForm((f) => ({
+      ...f,
+      first_name:  f.first_name  || archived.first_name  || '',
+      last_name:   f.last_name   || archived.last_name   || '',
+      middle_name: f.middle_name || archived.middle_name || '',
+      suffix:      f.suffix      || archived.suffix      || '',
+      phone:       f.phone       || (archived.phone ? toLocalDigits(archived.phone) : ''),
+    }))
+    setReuse(true)
+    setErrors((e) => ({ ...e, email: '', first_name: '', last_name: '', phone: '' }))
   }
 
   // Blank optionals are omitted rather than sent as null: the API's schema treats
@@ -117,10 +142,14 @@ export default function ItAdminTransitionModal({
     suffix:      form.suffix.trim() || undefined,
     email:       form.email.trim().toLowerCase(),
     phone:       form.phone ? attachCountryCode(form.phone) : '',
+    ...(reuse && { reuse_archived: true }),
   })
 
-  /** Validate the replacement's details (when given), then ask for confirmation. */
-  const handleReview = () => {
+  /**
+   * Validate the replacement's details (when given), check on the server that
+   * the email and mobile are free, then ask for confirmation.
+   */
+  const handleReview = async () => {
     if (needsSuccessor) {
       // Same schema as any IT Admin account.
       const found = validateForm('it-admins', false, payload())
@@ -128,6 +157,25 @@ export default function ItAdminTransitionModal({
       if (confirmError) found.confirm_email = confirmError
       setErrors(found)
       if (Object.keys(found).length > 0) return
+
+      setChecking(true)
+      let check: SuccessorCheck
+      try {
+        check = await itAdminService.checkSuccessor({ email: payload().email, phone: payload().phone || undefined })
+      } catch {
+        appToast.error('Could not check the email and mobile number. Check your connection and try again.')
+        return
+      } finally {
+        setChecking(false)
+      }
+      const taken: Record<string, string> = {}
+      if (check.email === 'taken') taken.email = check.email_message ?? 'This email is already used by another account.'
+      if (check.email === 'archived_it_admin' && !reuse) {
+        setArchived(check.archived)
+        taken.email = check.email_message ?? 'This email belongs to an archived IT Administrator account.'
+      }
+      if (check.phone === 'taken') taken.phone = check.phone_message ?? 'This mobile number is already used by another account.'
+      if (Object.keys(taken).length > 0) { setErrors(taken); return }
     }
     setConfirming(true)
   }
@@ -206,15 +254,16 @@ export default function ItAdminTransitionModal({
                     ) : forGm ? (
                       <>
                         The new IT Administrator is emailed a temporary password. The handover ends when they sign in
-                        and set their own; then the outgoing IT Administrator&apos;s account is archived, and if you
-                        are standing in, the IT Administrator pages go back to them.
+                        and set their own; then the IT Administrator pages go to them. The outgoing IT Administrator
+                        keeps access until their render date, unless their account was already closed or deactivated.
                       </>
                     ) : (
                       <>
                         Your <span className="font-semibold">{renderDays}-day render time</span> starts
                         {mode === 'start' ? ' now' : ' (already running)'}. You stay the IT Administrator until your
-                        replacement signs in and sets their own password; then your account is archived and
-                        signed out. While you are away the General Manager can handle the handover, and if nobody
+                        replacement signs in and sets their own password; after that you keep your access until the
+                        end of your render time to help them settle in, and your account closes then. While you are
+                        away the General Manager can handle the handover, and if nobody
                         has set their password by day {renderDays}, the General Manager takes over and your account
                         is archived then.
                       </>
@@ -252,6 +301,17 @@ export default function ItAdminTransitionModal({
                     hint="the temporary password goes here">
                     <input className={inputBase} type="email" value={form.email}
                       onChange={(e) => set('email', e.target.value)} placeholder="name@company.com" />
+                    {archived && !reuse && (
+                      <button type="button" onClick={bringBack}
+                        className="mt-1 flex w-fit items-center gap-1.5 rounded-lg border border-[#4df9ed] px-3 py-1.5 text-[12px] font-medium text-[#4df9ed] transition-colors [@media(hover:hover)]:hover:bg-[#4df9ed]/10">
+                        <RotateCcw size={13} /> Bring Back This Account
+                      </button>
+                    )}
+                    {reuse && (
+                      <p className="text-[11px] leading-tight text-[#4df9ed]">
+                        The archived account comes back with a new temporary password; their history stays with it.
+                      </p>
+                    )}
                   </Field>
                   <Field label="Confirm Email" required error={errors.confirm_email}>
                     <input className={inputBase} type="email" value={form.confirm_email} autoComplete="off"
@@ -276,10 +336,11 @@ export default function ItAdminTransitionModal({
                   Cancel
                 </button>
                 <button
-                  onClick={handleReview}
+                  onClick={() => void handleReview()}
+                  disabled={checking}
                   className="flex items-center gap-2 rounded-xl bg-[#4df9ed] px-5 py-2 text-sm font-semibold text-[#0a0a0a] transition hover:bg-[#7bfbf5] active:scale-95 disabled:opacity-40"
                 >
-                  Continue
+                  {checking ? 'Checking…' : 'Continue'}
                 </button>
               </div>
             </motion.div>
@@ -296,11 +357,11 @@ export default function ItAdminTransitionModal({
         description={mode === 'start'
           ? `Your ${renderDays}-day render time starts now. ` +
             (needsSuccessor
-              ? `${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password; when they sign in and set their own, your account is archived.`
+              ? `${successorName} (${form.email.trim().toLowerCase()}) is emailed a temporary password; once they sign in and set their own, they take over and you keep your access until your render time ends.`
               : 'Add your replacement when you have one; you stay the IT Administrator until they sign in and set their password.')
           : forGm
             ? `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends.`
-            : `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, the handover ends and your account is archived.`}
+            : `${form.email.trim().toLowerCase()} is emailed a temporary password. When they sign in and set their own, they take over; you keep your access until your render time ends.`}
         reason={mode === 'start' ? {
           label:       'Reason for the handover',
           placeholder: 'e.g. Resignation effective 30 November.',
