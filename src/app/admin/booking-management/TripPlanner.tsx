@@ -763,6 +763,14 @@ function QtyRow({ line, value, max, disabled, onChange }: {
 }) {
   const step = line.divisible && Number.isInteger(line.total) ? 1 : line.divisible ? 0.5 : 1
   const box = 'w-9 h-9 flex items-center justify-center rounded-[6px] border border-[#424242] text-[#818181] disabled:opacity-30'
+  // The box holds its own text while it is being typed in, so it can be
+  // emptied: bound straight to the number, clearing it snapped back to 0.
+  // Plain text with a numeric keyboard, not type="number" (GOV.UK pattern):
+  // no browser spin arrows next to − / +, and no scroll-wheel changes.
+  const shown = Number.isFinite(value) ? String(value) : '0'
+  const [text, setText] = useState(shown)
+  const [editing, setEditing] = useState(false)
+  const allowed = line.divisible ? /^\d*\.?\d*$/ : /^\d*$/
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <Tip label={line.label}><span className="text-sm font-bold text-[#818181] min-w-0 break-words">
@@ -775,14 +783,20 @@ function QtyRow({ line, value, max, disabled, onChange }: {
           <Minus size={15} />
         </button>
         <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          max={max}
-          step={line.divisible ? 'any' : 1}
-          value={Number.isFinite(value) ? value : 0}
+          type="text"
+          inputMode={line.divisible ? 'decimal' : 'numeric'}
+          value={editing ? text : shown}
           disabled={disabled || !line.divisible && max < 1 && value === 0}
-          onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))}
+          onFocus={(e) => { setText(shown); setEditing(true); e.target.select() }}
+          onChange={(e) => {
+            const raw = e.target.value.trim()
+            if (!allowed.test(raw)) return
+            setText(raw)
+            if (raw !== '' && raw !== '.') onChange(Number(raw))
+          }}
+          // Left empty: the run takes none of it. Then show what was kept (an
+          // amount over what is left is cut down to it).
+          onBlur={() => { if (text === '' || text === '.') onChange(0); setEditing(false) }}
           aria-label={`${line.label} on this trip`}
           className="w-[72px] h-9 rounded-[6px] border border-[#424242] bg-black text-center text-base text-white tabular-nums
                      focus:outline-none focus:border-[var(--color-cyan)]"
