@@ -50,9 +50,6 @@ type AdminMgmtTab = Extract<
   UserTab,
   'admins' | 'general-managers' | 'fleet-admins' | 'operations-admins'
 >
-// The form also opens an archived IT Administrator from the Archive (view
-// only, 2026-12-06); there is no IT Administrators tab or create.
-type FormTab = AdminMgmtTab | 'it-admins'
 // 'password-resets' is a queue, not a user list, so it renders its own panel and
 // skips the fetch/search/paginate machinery below.
 // The dropdown below filters the directory by role. Password resets are a queue
@@ -79,9 +76,6 @@ const ROLE_OPTIONS = [
   { value: 'general_manager',    label: 'General Manager' },
   { value: 'fleet_manager',      label: 'Fleet Manager' },
   { value: 'operations_manager', label: 'Operations Manager' },
-  // Archived IT Administrators, view only (2026-12-06): the role changes hands
-  // only through the handover, so they have no Restore.
-  { value: 'it_admin',           label: 'IT Administrator' },
 ]
 
 const NEW_ACCOUNT_TYPES: AccountTypeOption<AdminMgmtTab>[] = [
@@ -294,11 +288,7 @@ function ArchivedRowMenu({ user, onView, onRestore, lockedBy }: {
   if (lockedBy) return <LockedRow holder={lockedBy} onView={onView} />
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
-    // An IT Administrator comes back only through the handover's Bring Back
-    // This Account (one may hold the role at a time), never from here.
-    ...(user.role === 'it_admin' ? [] : [
-      { label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent' as const, onSelect: onRestore, section: 'Account', description: 'Bring the account back as Active' },
-    ]),
+    { label: 'Restore', icon: <ArchiveRestore size={15} />, tone: 'accent' as const, onSelect: onRestore, section: 'Account', description: 'Bring the account back as Active' },
   ]
   return <RowActionMenu actions={actions} heading={staffName(user)} subheading={user.email} iconSize={18} />
 }
@@ -386,7 +376,7 @@ export default function AdministratorManagementView({ archive }: {
   const [showForm,         setShowForm]         = useState(false)
   const [editUser,         setEditUser]         = useState<AnyUser | null>(null)
   const [formViewOnly,     setFormViewOnly]     = useState(false)
-  const [formTab,          setFormTab]          = useState<FormTab>('admins')
+  const [formTab,          setFormTab]          = useState<AdminMgmtTab>('admins')
   const [showTypePicker,   setShowTypePicker]   = useState(false)
   // The confirm pop-up in front of Activate / Deactivate / Archive / Restore.
   const [confirmAction,    setConfirmAction]    = useState<AccountConfirm | null>(null)
@@ -555,8 +545,8 @@ export default function AdministratorManagementView({ archive }: {
   }
 
   function openEdit(user: AnyUser, viewOnly = false) {
-    const tab: FormTab = user.role === 'it_admin' ? 'it-admins'
-      : activeTab === 'all' || activeTab === 'archived' ? tabFromRole(user.role)
+    const tab = activeTab === 'all' || activeTab === 'archived'
+      ? tabFromRole(user.role)
       : activeTab
     setFormTab(tab)
     setEditUser(user)

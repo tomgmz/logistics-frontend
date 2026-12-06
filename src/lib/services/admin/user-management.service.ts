@@ -213,9 +213,6 @@ export const itAdminService = {
   /** Start the 30-day render; with `successor`, also add them now. */
   startHandover: (p: { reason: string; successor?: ITAdminSuccessorPayload | null }, password: string) =>
     post<unknown>(`${B}/it-admins/handover/start`, { ...p, password }),
-  /** Continue on the replacement form: is the email or mobile number already used? (2026-12-06) */
-  checkSuccessor: (p: { email: string; phone?: string }) =>
-    post<SuccessorCheck>(`${B}/it-admins/handover/successor/check`, p),
   /** Add the replacement later (an account with an emailed temporary password). */
   addSuccessor: (p: ITAdminSuccessorPayload, password: string) =>
     post<AdminUser>(`${B}/it-admins/handover/successor`, { ...p, password }),
@@ -225,10 +222,6 @@ export const itAdminService = {
   replaceSuccessor: (password: string) => post<unknown>(`${B}/it-admins/handover/successor/replace`, { password }),
   /** Stop the handover before anyone confirmed; the IT Administrator keeps the role. */
   cancelHandover: (password: string) => post<unknown>(`${B}/it-admins/handover/cancel`, { password }),
-  /** The previous IT Administrator leaves before their render date (archived and signed out now). */
-  finishHandover: (password: string) => post<unknown>(`${B}/it-admins/handover/finish`, { password }),
-  /** The IT Administrator holding the role ends a previous one's remaining access now. */
-  endPredecessor: (id: string, password: string) => post<unknown>(`${B}/it-admins/handover/predecessor/${id}/end`, { password }),
   /** General Manager: ask to take over an IT Administrator who can't be reached (3-day wait they can cancel). */
   startTakeover: (reason: string, password: string) => post<unknown>(`${B}/it-admins/handover/takeover`, { reason, password }),
   /** General Manager: revoke the IT Administrator at once (2026-12-01). */
@@ -245,20 +238,7 @@ export interface StandinCandidate {
 }
 
 /** The replacement IT Administrator's details. */
-export type ITAdminSuccessorPayload = Omit<CreateITAdminPayload, 'created_by'> & {
-  /** The email is an archived IT Administrator's: bring that same account back (2026-12-06). */
-  reuse_archived?: boolean
-}
-
-/** What Continue learns about the replacement's email and mobile before the password step. */
-export interface SuccessorCheck {
-  email:         'free' | 'archived_it_admin' | 'taken'
-  email_message: string | null
-  /** The archived IT Administrator's details on record, to bring back. */
-  archived: { first_name: string | null; last_name: string | null; middle_name: string | null; suffix: string | null; phone: string | null } | null
-  phone:         'free' | 'taken'
-  phone_message: string | null
-}
+export type ITAdminSuccessorPayload = Omit<CreateITAdminPayload, 'created_by'>
 
 export interface ITAdminHandoverStatus {
   render_days: number
@@ -269,10 +249,6 @@ export interface ITAdminHandoverStatus {
     user_id: string; email: string; first_name: string | null; last_name: string | null
     status: string; last_login_at: string | null
   } | null
-  /** The caller is the previous IT Administrator: the replacement holds the role, and their access ends on this date (2026-12-06). */
-  rendering?: { render_ends_at: string } | null
-  /** The caller holds the role: previous IT Administrators who keep access until their render date. */
-  predecessors?: { user_id: string; email: string; first_name: string | null; last_name: string | null; render_ends_at: string }[]
   /** 'outgoing' = the resigning IT Admin; 'standin' = the General Manager, who handles it whenever the IT Administrator is not there (2026-11-27). */
   viewer?: 'outgoing' | 'standin' | null
   /** The caller's handover in progress, or null while they simply hold the role. */
