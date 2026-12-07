@@ -19,7 +19,6 @@ export const ASSETS = {
 };
 
 export const CONTACT = {
-  phone:   '+63 9685 536 8975',
   email:   '8338LogisticsServices@gmail.com',
   address: ['Blk. 6 Lot 8 Lynville Enclave,', 'Mamatid, City of Cabuyao, Laguna'],
 };

@@ -204,7 +204,7 @@ export default function ContactSection() {
             animate={inView ? { opacity: 1, y: 0 } : {}}
             transition={{ duration: 0.65, delay: 0.18 }}
             className="rounded-[20px] border border-white/[0.10] bg-[#111]
-              grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-0 overflow-hidden"
+              overflow-hidden"
           >
 
             <form className="relative p-5 sm:p-8 md:p-[clamp(1.5rem,4svh,2.5rem)]" onSubmit={handleSubmit} onFocusCapture={() => setCaptchaArmed(true)} noValidate>
@@ -311,39 +311,6 @@ export default function ContactSection() {
                 </p>
               )}
             </form>
-
-            <div className="border-t lg:border-t-0 lg:border-l border-white/[0.08]
-              p-5 sm:p-8 md:p-[clamp(1.5rem,4svh,2.5rem)] bg-[#0f0f0f]">
-              <h3 className="font-[family-name:var(--font-alegreya-sc)] text-white text-sm tracking-widest uppercase mb-1">
-                Contact Details
-              </h3>
-              <p className="font-[family-name:var(--font-alegreya-sc)] text-white/40 text-xs tracking-wide mb-[clamp(1rem,3svh,2rem)] leading-relaxed">
-                For direct support or partnership inquiries.
-              </p>
-
-              <div className="flex flex-col gap-5">
-                <div className="flex items-start gap-3">
-                  <span className="text-[#4df9ed] text-base mt-0.5">📞</span>
-                  <span className="font-[family-name:var(--font-alegreya-sc)] text-white/70 text-sm leading-relaxed">
-                    +63 9685 536 8975
-                  </span>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="text-[#4df9ed] text-base mt-0.5">✉️</span>
-                  <span className="font-[family-name:var(--font-alegreya-sc)] text-white/70 text-sm leading-relaxed break-words">
-                    {/* Wraps after the @ on narrow panels, not mid-word. */}
-                    8338LogisticsServices@<wbr />gmail.com
-                  </span>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="text-[#4df9ed] text-base mt-0.5">📍</span>
-                  <span className="font-[family-name:var(--font-alegreya-sc)] text-white/70 text-sm leading-relaxed">
-                    Blk. 6 Lot 8 Lynville Enclave,
-                    Mamatid, City of Cabuyao, Laguna
-                  </span>
-                </div>
-              </div>
-            </div>
 
           </motion.div>
         </div>

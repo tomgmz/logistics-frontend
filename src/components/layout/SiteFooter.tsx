@@ -74,14 +74,6 @@ export default function SiteFooter({ variant = 'full' }: { variant?: 'full' | 'c
           <ul className="flex flex-col gap-2.5 font-spartan text-[0.82rem]">
             <li>
               <a
-                href={`tel:${CONTACT.phone.replace(/\s/g, '')}`}
-                className="text-white/55 hover:text-[#4df9ed] transition-colors no-underline"
-              >
-                {CONTACT.phone}
-              </a>
-            </li>
-            <li>
-              <a
                 href={`mailto:${CONTACT.email}`}
                 className="text-white/55 hover:text-[#4df9ed] transition-colors no-underline break-all"
               >
