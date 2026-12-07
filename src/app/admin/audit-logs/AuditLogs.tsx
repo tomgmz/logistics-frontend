@@ -5,7 +5,7 @@ import { ScrollText } from 'lucide-react'
 import Pagination from '@/components/ui/Pagination'
 import { useLivePending } from '@/lib/hooks/useLiveTable'
 import NewEntriesBar from '@/components/ui/NewEntriesBar'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, type ReactNode } from 'react'
 import {
   auditLogService,
   exportAuditLogsXlsx,
@@ -34,7 +34,14 @@ const pick = (v: FilterValues, field: string) => v.find((r) => r.field === field
  * Select Date and Export in the card's filter row. No Refresh: new rows are
  * counted live and the "new entries" bar loads them.
  */
-export default function AuditLogsPage() {
+export default function AuditLogsPage({ archive }: {
+  /**
+   * The Archive module's tab switcher. Given = the archived rows (3 to 12
+   * months old), read-only and not live; rows only arrive there by ageing.
+   */
+  archive?: ReactNode
+} = {}) {
+  const archived = !!archive
   // 10 rows on phones, 20 from tablet up (lib/hooks/useTablePageSize).
   const PAGE_SIZE = useTablePageSize()
   const [logs, setLogs]                       = useState<AuditLog[]>([])
@@ -59,10 +66,11 @@ export default function AuditLogsPage() {
 
   // New audit rows are counted, not loaded: the list never shifts while it is
   // being read, and the busiest live topic costs no re-reads.
-  const { pending, clear: clearPending } = useLivePending(['live:audit_logs'])
+  const { pending, clear: clearPending } = useLivePending(['live:audit_logs'], { enabled: !archived })
 
   const filterKey = JSON.stringify({
     sort,
+    ...(archived        && { archived: true }),
     ...(logType         && { log_type: logType }),
     ...(debouncedSearch && { search: debouncedSearch }),
     ...(dateRange       && { from: dateRange.from, to: dateRange.to }),
@@ -103,6 +111,7 @@ export default function AuditLogsPage() {
 
           <FilterBar
             layout="split"
+            leading={archive}
             // Names exactly what the server searches (audit-logs.model.ts).
             search={{ value: search, onChange: setSearch, placeholder: 'Search name, action or description' }}
             fields={[
@@ -158,8 +167,12 @@ export default function AuditLogsPage() {
               <TableEmptyState
                 icon={ScrollText}
                 filtered={!!search || !!logType || !!dateRange}
-                title={search || logType || dateRange ? undefined : 'No audit logs yet'}
-                message={search || logType || dateRange ? 'No logs match your search or filters.' : 'Actions people take in the system are recorded here.'}
+                title={search || logType || dateRange ? undefined : archived ? 'No archived audit logs' : 'No audit logs yet'}
+                message={search || logType || dateRange
+                  ? 'No logs match your search or filters.'
+                  : archived
+                    ? 'Logs move here when they are 3 months old and are deleted after 12 months.'
+                    : 'Actions people take in the system are recorded here. Logs older than 3 months move to Archive.'}
                 onClear={() => { setSearch(''); setLogType(''); setDateRange(null); setPage(1) }}
               />
             )}

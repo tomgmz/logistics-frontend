@@ -128,6 +128,8 @@ export interface GetSystemLogsParams {
   /** Manila days, YYYY-MM-DD, inclusive. */
   from?:       string
   to?:         string
+  /** true = the Archive (3–12 months old); otherwise the last 3 months. */
+  archived?:   boolean
 }
 
 export interface GetSystemLogsResponse {

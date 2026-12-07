@@ -13,6 +13,8 @@ import AdministratorManagementView from '@/app/it_admin/administrator-management
 import VehicleManagementView from '@/app/admin/vehicle-management/VehicleManagementView'
 import TruckModelsTab from '@/app/admin/vehicle-management/TruckModelsTab'
 import DocumentManagementView from '@/app/admin/document-management/DocumentManagementView'
+import AuditLogsPage from '@/app/admin/audit-logs/AuditLogs'
+import { AuditLogsTab, SystemLogsTab } from '@/app/it_admin/logs/LogsView'
 
 /**
  * The Archive module (2026-11-11): every archived record of a portal, one tab
@@ -81,7 +83,24 @@ function renderTab(key: ArchiveKey, portal: ArchivePortal, switcher: ReactNode):
       return <ArchivedModels switcher={switcher} />
     case 'documents':
       return <DocumentManagementView fleetOnly={portal === 'fleet_admin'} archive={switcher} />
+    case 'audit-logs':
+      return portal === 'it_admin'
+        ? <ArchivedLogs><AuditLogsTab switcher={switcher} archived /></ArchivedLogs>
+        : <AuditLogsPage archive={switcher} />
+    case 'system-logs':
+      return <ArchivedLogs><SystemLogsTab switcher={switcher} issue={null} onClearIssue={() => {}} archived /></ArchivedLogs>
   }
+}
+
+/** The IT Administrator's log tables normally sit in the Logs page; here they get the page frame. */
+function ArchivedLogs({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-1 min-h-0 flex-col h-[calc(100dvh-70px)] lg:h-[calc(100dvh-60px)] overflow-y-auto overflow-x-hidden lg:overflow-hidden bg-[#0a0a0a] text-white">
+      <div className="flex flex-col flex-[1_0_auto] lg:flex-1 lg:min-h-0 px-3 py-3 sm:px-4 lg:px-5 3xl:px-6 lg:pt-3 lg:pb-4 3xl:pb-5 3xl:gap-4 lg:overflow-hidden">
+        {children}
+      </div>
+    </div>
+  )
 }
 
 /** Manage Models normally sits in a pop-up; here it gets the page frame the other tabs have. */

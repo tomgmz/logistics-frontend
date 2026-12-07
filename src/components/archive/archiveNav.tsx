@@ -6,7 +6,9 @@ import type { ModuleKey } from '@/constants/modules'
 
 export type ArchivePortal = 'admin' | 'it_admin' | 'general_manager' | 'fleet_admin' | 'operations_admin'
 
-export type ArchiveKey = 'users' | 'administrators' | 'vehicles' | 'models' | 'documents'
+// Log tabs are read-only: logs are never restored; they show the rows 3 to 12
+// months old (lib/log-retention.ts on the server) and are then deleted.
+export type ArchiveKey = 'users' | 'administrators' | 'vehicles' | 'models' | 'documents' | 'audit-logs' | 'system-logs'
 
 export interface ArchiveTab {
   key:    ArchiveKey
@@ -22,10 +24,13 @@ export const ARCHIVE_TABS: Record<ArchivePortal, ArchiveTab[]> = {
     { key: 'vehicles',  label: 'Vehicles',  module: 'vehicle-management' },
     { key: 'models',    label: 'Models',    module: 'vehicle-management' },
     { key: 'documents', label: 'Documents', module: 'document-management' },
+    { key: 'audit-logs', label: 'Audit Logs', module: 'audit-logs' },
   ],
   it_admin: [
     { key: 'administrators', label: 'Administrators',    module: null },
     { key: 'users',          label: 'Clients & Drivers', module: null },
+    { key: 'system-logs',    label: 'System Logs',       module: null },
+    { key: 'audit-logs',     label: 'Audit Logs',        module: null },
   ],
   general_manager: [
     { key: 'vehicles',  label: 'Vehicles',  module: 'vehicle-management' },
