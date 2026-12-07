@@ -64,6 +64,12 @@ const initLandline:    LandlineForm    = { prefix: '', city: '' }
 const initVehicleType: VehicleTypeForm = { name: '', description: '', is_active: true }
 
 const VEHICLE_TYPE_NAME_MAX = 60
+// Landline area code as the NTC lists it since 2019 (2 Metro Manila, 32 Cebu...);
+// the leading 0 is dialled before it and is not stored. Same rules as the server's
+// landline-prefix.schema.ts.
+const LANDLINE_PREFIX_REGEX = /^[1-9][0-9]?$/
+const CITY_MAX = 100
+const CITY_REGEX = /^[\p{L}][\p{L} .,'()-]*$/u
 const VEHICLE_TYPE_DESC_MAX = 300
 
 // 16px on phones: iOS Safari zooms the page into any input smaller than that.
@@ -163,7 +169,7 @@ export default function SystemMaintenanceView() {
   // Which form has had Save pressed: its field errors then show under the fields, live.
   const [tried, setTried] = useState<Partial<Record<'h' | 'c' | 'p' | 'l', boolean>>>({})
   // A value the server refused as already taken: shown under its field until it changes.
-  const [taken, setTaken] = useState<{ form: 'h' | 'c' | 'p'; field: string; value: string; message: string } | null>(null)
+  const [taken, setTaken] = useState<{ form: 'h' | 'c' | 'p' | 'l'; field: string; value: string; message: string } | null>(null)
 
   const [editingPrefix, setEditingPrefix] = useState<LandlinePrefix | null>(null)
   const [editingType,   setEditingType]   = useState<VehicleType | null>(null)
@@ -293,10 +299,10 @@ export default function SystemMaintenanceView() {
 
   // Field checks for the four catalogue forms, shown under each field.
   const normValue = (v: string) => v.trim().toLowerCase()
-  const takenMsg = (form: 'h' | 'c' | 'p', field: string, value: string) =>
+  const takenMsg = (form: 'h' | 'c' | 'p' | 'l', field: string, value: string) =>
     taken && taken.form === form && taken.field === field && taken.value === normValue(value) ? taken.message : undefined
   // A 409 that names a field goes under that field; anything else is a toast.
-  function refused(e: unknown, form: 'h' | 'c' | 'p', values: Record<string, string>, fallback: string) {
+  function refused(e: unknown, form: 'h' | 'c' | 'p' | 'l', values: Record<string, string>, fallback: string) {
     const field = getApiErrorField(e)
     if (field && field in values) {
       setTaken({ form, field, value: normValue(values[field]), message: `${getApiErrorMessage(e)}.` })
@@ -320,9 +326,13 @@ export default function SystemMaintenanceView() {
     name:      !pForm.name.trim() ? 'Enter the product name.' : takenMsg('p', 'name', `${pForm.commodity_id}|${pForm.name}`),
   }
   const lCheck = {
-    prefix: !lForm.prefix.trim() ? 'Enter the prefix.'
-      : !/^\d+$/.test(lForm.prefix.trim()) ? 'Digits only.' : undefined,
-    city:   !lForm.city.trim() ? 'Enter the city.' : undefined,
+    prefix: !lForm.prefix.trim() ? 'Enter the area code.'
+      : !LANDLINE_PREFIX_REGEX.test(lForm.prefix.trim()) ? 'Area code must be 1 or 2 digits, without the leading 0.'
+      : takenMsg('l', 'prefix', lForm.prefix),
+    city:   !lForm.city.trim() ? 'Enter the city.'
+      : lForm.city.trim().length > CITY_MAX ? `City must be at most ${CITY_MAX} characters.`
+      : !CITY_REGEX.test(lForm.city.trim()) ? "Use letters, spaces and . , ' ( ) - only."
+      : takenMsg('l', 'city', lForm.city),
   }
   const hasError = (check: Record<string, string | undefined>) => Object.values(check).some(Boolean)
   const hErr: Partial<typeof hCheck> = tried.h ? hCheck : {}
@@ -503,10 +513,7 @@ export default function SystemMaintenanceView() {
         setTried({}); appToast.success(`Prefix (${created.prefix}) added.`)
       }
     } catch (e: unknown) {
-      const msg = getApiErrorMessage(e)
-      appToast.error(msg?.includes('unique') || msg?.includes('409')
-        ? 'That prefix already exists.'
-        : msg || 'Failed to save prefix')
+      refused(e, 'l', { prefix: lForm.prefix, city: lForm.city }, 'Failed to save the area code')
     } finally {
       setSaving(false)
     }
@@ -896,13 +903,14 @@ export default function SystemMaintenanceView() {
         )}
 
         <fieldset disabled={prefixLock.readOnly || saving} className="space-y-4 min-w-0 border-0 p-0 m-0">
-          <Field label="Prefix *" error={lErr.prefix}>
+          <Field label="Prefix *" error={lErr.prefix} hint="Leave out the leading 0: type 2, not 02.">
             <input
               value={lForm.prefix}
-              onChange={e => setLForm(p => ({ ...p, prefix: e.target.value.replace(/\D/g, '').slice(0, 4) }))}
+              onChange={e => setLForm(p => ({ ...p, prefix: e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 2) }))}
               className={`${inputCls} ${errorBorder(lErr.prefix)}`}
               aria-invalid={!!lErr.prefix}
-              placeholder="e.g. 2, 32, 62"
+              placeholder="e.g. 2, 32, 82"
+              maxLength={2}
               inputMode="numeric"
               pattern="[0-9]*"
             />
@@ -912,6 +920,7 @@ export default function SystemMaintenanceView() {
             <input
               value={lForm.city}
               onChange={e => setLForm(p => ({ ...p, city: e.target.value }))}
+              maxLength={CITY_MAX}
               className={`${inputCls} ${errorBorder(lErr.city)}`}
               aria-invalid={!!lErr.city}
               placeholder="e.g. Metro Manila"
