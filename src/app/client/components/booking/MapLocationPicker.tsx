@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react'
 import ReusableModal from '@/components/layout/ReusableModal'
+import { checkWater } from '@/lib/maps/waterCheck'
 import { PH_RESTRICTION, PH_MIN_ZOOM } from '@/lib/philippines-map'
 import {
   loadGoogleMapsScript,
@@ -117,6 +118,8 @@ export default function MapLocationPicker({
   const skipNextDragEndRef = useRef(false)
   // Read once when the map is built; later prop changes don't move the map.
   const initialCoordsRef = useRef(initialCoords)
+  // Each pin move gets a number; an answer for an older move is dropped.
+  const checkSeqRef = useRef(0)
 
   const [address,     setAddress]     = useState(initialValue)
   const [coords,      setCoords]      = useState<{ lat: number; lng: number } | null>(
@@ -128,6 +131,8 @@ export default function MapLocationPicker({
   const [searchQuery, setSearchQuery] = useState(initialValue)
   const [showSugg,    setShowSugg]    = useState(false)
   const [outOfBounds, setOutOfBounds] = useState(false)
+  // The pin is on the sea, a lake or a river: no truck can get there.
+  const [inWater,     setInWater]     = useState(false)
   // Set Location → a pop-up: the reason it can't be used, or the confirmation.
   const [placeError,  setPlaceError]  = useState<string | null>(null)
   const [pending,     setPending]     = useState<{ place: ResolvedPlace; warning?: string } | null>(null)
@@ -146,12 +151,28 @@ export default function MapLocationPicker({
 
   const reverseGeocode = useCallback(async (lat: number, lng: number) => {
     if (!geocoderRef.current) return
+    const seq = ++checkSeqRef.current
     setIsGeocoding(true)
+    setCoords(null)
     try {
-      const { isPH, address: addr } = await isPhilippines(geocoderRef.current, lat, lng)
+      const [{ isPH, address: addr }, water] = await Promise.all([
+        isPhilippines(geocoderRef.current, lat, lng),
+        checkWater(lat, lng),
+      ])
+      if (seq !== checkSeqRef.current) return
       if (!isPH) {
         mapRef.current?.panTo(lastValidCenter.current)
         setOutOfBounds(true)
+        setInWater(false)
+        setAddress('')
+        setCoords(null)
+        setSearchQuery('')
+        return
+      }
+      // Left where it is, so the client can drag it a little onto the shore.
+      if (water === 'water') {
+        setOutOfBounds(false)
+        setInWater(true)
         setAddress('')
         setCoords(null)
         setSearchQuery('')
@@ -159,18 +180,50 @@ export default function MapLocationPicker({
       }
       lastValidCenter.current = { lat, lng }
       setOutOfBounds(false)
+      setInWater(false)
       setAddress(addr || `${lat.toFixed(6)}, ${lng.toFixed(6)}`)
       setCoords({ lat, lng })
       setSearchQuery(addr || `${lat.toFixed(6)}, ${lng.toFixed(6)}`)
     } catch {
+      if (seq !== checkSeqRef.current) return
       mapRef.current?.panTo(lastValidCenter.current)
       setOutOfBounds(true)
+      setInWater(false)
       setAddress('')
       setCoords(null)
       setSearchQuery('')
     } finally {
-      setIsGeocoding(false)
+      if (seq === checkSeqRef.current) setIsGeocoding(false)
     }
+  }, [])
+
+  /**
+   * A place picked from the search list or tapped on the map: the map moves
+   * there and the address is set, unless the place is in water (e.g. "Manila
+   * Bay"), which shows the water message instead.
+   */
+  const applyResolvedPlace = useCallback(async (c: { lat: number; lng: number }, addr: string) => {
+    const seq = ++checkSeqRef.current
+    skipNextDragEndRef.current = true
+    mapRef.current?.setCenter(c)
+    mapRef.current?.setZoom(17)
+    setCoords(null)
+    setIsGeocoding(true)
+    const water = await checkWater(c.lat, c.lng)
+    if (seq !== checkSeqRef.current) return
+    setIsGeocoding(false)
+    setOutOfBounds(false)
+    if (water === 'water') {
+      setInWater(true)
+      setAddress('')
+      setSearchQuery('')
+      return
+    }
+    lastValidCenter.current = c
+    setInWater(false)
+    setAddress(addr)
+    setCoords(c)
+    setSearchQuery(addr)
   }, [])
 
   useEffect(() => {
@@ -246,18 +299,10 @@ export default function MapLocationPicker({
             resolved.latitude,
             resolved.longitude
           )
-          if (!isPH) { setOutOfBounds(true); return }
+          if (!isPH) { setInWater(false); setOutOfBounds(true); return }
 
-          const c = { lat: resolved.latitude, lng: resolved.longitude }
-          lastValidCenter.current = c
-          skipNextDragEndRef.current = true
-          map.setCenter(c)
-          map.setZoom(17)
-          setAddress(resolved.address)
-          setCoords(c)
-          setSearchQuery(resolved.address)
           setShowSugg(false)
-          setOutOfBounds(false)
+          await applyResolvedPlace({ lat: resolved.latitude, lng: resolved.longitude }, resolved.address)
         } catch (err) {
           console.error('Failed to resolve POI placeId:', err)
         }
@@ -270,7 +315,7 @@ export default function MapLocationPicker({
       if (dragStartListener) google.maps.event.removeListener(dragStartListener)
       if (dragEndListener)   google.maps.event.removeListener(dragEndListener)
     }
-  }, [reverseGeocode, resolvePlace])
+  }, [reverseGeocode, resolvePlace, applyResolvedPlace])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -294,36 +339,24 @@ export default function MapLocationPicker({
         resolved.longitude
       )
       if (!isPH) {
+        setInWater(false)
         setOutOfBounds(true)
         setSearchQuery('')
         return
       }
 
-      const c = { lat: resolved.latitude, lng: resolved.longitude }
-      lastValidCenter.current = c
-      skipNextDragEndRef.current = true
-
-      if (mapRef.current) {
-        mapRef.current.setCenter(c)
-        mapRef.current.setZoom(17)
-      }
-
-      setAddress(resolved.address)
-      setCoords(c)
-      setSearchQuery(resolved.address)
-      setOutOfBounds(false)
+      await applyResolvedPlace({ lat: resolved.latitude, lng: resolved.longitude }, resolved.address)
     } catch (err) {
       console.error('Failed to resolve suggestion:', err)
     }
-  }, [resolvePlace])
+  }, [resolvePlace, applyResolvedPlace])
 
   const handleUseMyLocation = useCallback(() => {
     navigator.geolocation?.getCurrentPosition(async pos => {
       const c = { lat: pos.coords.latitude, lng: pos.coords.longitude }
       if (!geocoderRef.current) return
       const isPH = await checkIsPhilippines(geocoderRef.current, c.lat, c.lng)
-      if (!isPH) { setOutOfBounds(true); return }
-      lastValidCenter.current = c
+      if (!isPH) { setInWater(false); setOutOfBounds(true); return }
       skipNextDragEndRef.current = true
       mapRef.current?.setCenter(c)
       mapRef.current?.setZoom(17)
@@ -331,7 +364,8 @@ export default function MapLocationPicker({
     })
   }, [reverseGeocode])
 
-  const canConfirm = !!coords && !!address && !isGeocoding && !outOfBounds
+  const canConfirm = !!coords && !!address && !isGeocoding && !outOfBounds && !inWater
+  const blocked    = outOfBounds || inWater
 
   // Set → checked against the other stops → asked to confirm → set.
   const handleConfirm = useCallback(() => {
@@ -424,6 +458,7 @@ export default function MapLocationPicker({
                   onInputChange(e.target.value)
                   setShowSugg(true)
                   setOutOfBounds(false)
+                  setInWater(false)
                 }}
                 onFocus={() => suggestions.length > 0 && setShowSugg(true)}
               />
@@ -437,6 +472,7 @@ export default function MapLocationPicker({
                     onInputChange('')
                     setShowSugg(false)
                     setOutOfBounds(false)
+                    setInWater(false)
                   }}
                 >
                   ×
@@ -501,15 +537,15 @@ export default function MapLocationPicker({
         <div
           className="flex items-start gap-3 p-4 rounded-2xl transition-colors"
           style={{
-            background: outOfBounds ? 'rgba(246,38,38,0.07)' : 'rgba(255,255,255,0.05)',
-            border:     `1px solid ${outOfBounds ? 'rgba(246,38,38,0.25)' : 'rgba(255,255,255,0.07)'}`,
+            background: blocked ? 'rgba(246,38,38,0.07)' : 'rgba(255,255,255,0.05)',
+            border:     `1px solid ${blocked ? 'rgba(246,38,38,0.25)' : 'rgba(255,255,255,0.07)'}`,
           }}
         >
           <div
             className="w-2 h-2 rounded-full mt-1.5 flex-shrink-0"
             style={{
-              backgroundColor: outOfBounds ? RED : pinColor,
-              boxShadow:       `0 0 6px ${outOfBounds ? RED : pinColor}`,
+              backgroundColor: blocked ? RED : pinColor,
+              boxShadow:       `0 0 6px ${blocked ? RED : pinColor}`,
             }}
           />
           <div className="flex-1 min-w-0">
@@ -522,6 +558,10 @@ export default function MapLocationPicker({
             {outOfBounds ? (
               <p className="text-sm font-medium leading-snug" style={{ color: RED }}>
                 Location must be within the Philippines
+              </p>
+            ) : inWater && !isGeocoding ? (
+              <p className="text-sm font-medium leading-snug" style={{ color: RED }}>
+                This spot is in the water. Move the pin onto land where a truck can stop.
               </p>
             ) : isGeocoding ? (
               <div className="flex items-center gap-2">
