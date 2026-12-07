@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { AxiosError } from 'axios'
 import {
   requestOtp, verifyOtp, loginWithPassword, getMe, getAuthStatus,
-  requestPasswordReset, AuthUser,
+  requestPasswordReset, checkEmailRegistered, AuthUser,
 } from '@/lib/api/auth.api'
 import { appToast } from '@/lib/toast'
 import { useAuthStore } from '@/lib/store/auth.store'
@@ -18,6 +18,8 @@ const OTP_LENGTH  = 6
 const RESEND_SECS = 60
 // Used only if a 429 arrives without the server's retryAfter.
 const RATE_LIMIT_FALLBACK_SECS = 60
+/** The email step's answer for an address with no account (same text in the driver app). */
+const NO_ACCOUNT_MESSAGE = "We couldn't find an account with this email. Check it for typos, or contact whoever set up your account."
 
 interface ApiErrorResponse { message?: string; code?: string; retryAfter?: number }
 
@@ -122,10 +124,12 @@ function IconKey() {
 function GlassInput({
   icon,
   label,
+  hasError = false,
   children,
 }: {
   icon: React.ReactNode
   label: string
+  hasError?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -140,7 +144,7 @@ function GlassInput({
         className="flex items-center gap-3 px-4 py-3.5 rounded-2xl transition-all duration-200"
         style={{
           background: 'rgba(255,255,255,0.08)',
-          border: '1px solid rgba(255,255,255,0.13)',
+          border: hasError ? '1px solid rgba(246,38,38,0.5)' : '1px solid rgba(255,255,255,0.13)',
           backdropFilter: 'blur(12px)',
           WebkitBackdropFilter: 'blur(12px)',
         }}
@@ -214,6 +218,18 @@ function ChangeEmailLink({ onClick }: { onClick: () => void }) {
     >
       Change email
     </button>
+  )
+}
+
+/** A quiet line under the code step's heading. */
+function EmailHint({ text }: { text: string }) {
+  return (
+    <p
+      className="text-white/30 text-[0.74rem] leading-relaxed mt-1"
+      style={{ fontFamily: "var(--font-league-spartan), 'League Spartan', sans-serif" }}
+    >
+      {text}
+    </p>
   )
 }
 
@@ -450,14 +466,28 @@ function EmailStep({ initialEmail = '', onSuccess }: { initialEmail?: string; on
   const [loading, setLoading] = useState(false)
   const [error,   setError]   = useState('')
 
+  // The address is checked before the password / code step (user 2026-12-07,
+  // like Google, Microsoft and Amazon): one with no account stops here.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (loading || !email.trim()) return
+    const normalized = email.trim().toLowerCase()
     setLoading(true); setError('')
     try {
-      onSuccess(email.trim().toLowerCase())
+      if (!(await checkEmailRegistered(normalized))) {
+        setError(NO_ACCOUNT_MESSAGE)
+        return
+      }
+      onSuccess(normalized)
     } catch (err) {
-      setError(extractErrorMessage(err, 'Something went wrong. Please try again.'))
+      const status = err instanceof AxiosError ? err.response?.status : undefined
+      // A server without the check yet (404), or no answer at all: carry on.
+      // The next step still refuses an address with no account.
+      if (status === 404 || (err instanceof AxiosError && !err.response)) {
+        onSuccess(normalized)
+        return
+      }
+      setError(extractErrorMessage(err, 'Could not check this email. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -473,7 +503,7 @@ function EmailStep({ initialEmail = '', onSuccess }: { initialEmail?: string; on
       className="flex flex-col gap-7"
     >
       <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-        <GlassInput icon={<IconMail />} label="Email">
+        <GlassInput icon={<IconMail />} label="Email" hasError={!!error}>
           <input
             type="email"
             autoComplete="username"
@@ -895,6 +925,7 @@ function OtpStep({
           </span>
           <ChangeEmailLink onClick={onChangeEmail} />
         </p>
+        <EmailHint text="No email after a minute? Check your spam folder." />
       </div>
 
       <div className="flex gap-2" onPaste={handlePaste}>

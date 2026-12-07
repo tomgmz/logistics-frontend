@@ -254,6 +254,15 @@ export interface AuthResponse {
   portalUrl:    string
 }
 
+/** Sign-in email step: does this address have an account? Archived (deleted) ones don't. */
+export async function checkEmailRegistered(email: string): Promise<boolean> {
+  const { data } = await directApi.post<{ status: string; data: { registered: boolean } }>(
+    '/auth/check-email',
+    { email }
+  )
+  return data.data.registered
+}
+
 export async function getAuthStatus(email: string): Promise<AuthStatusResponse> {
   const { data } = await directApi.post<{ status: string; data: AuthStatusResponse }>(
     '/auth/status',
