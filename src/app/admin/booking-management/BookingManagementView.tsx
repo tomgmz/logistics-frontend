@@ -85,6 +85,7 @@ import ReplaceCrewPanel from '@/components/transactions/ReplaceCrewPanel'
 import StopTimesPanel from '@/components/transactions/StopTimesPanel'
 import PausePanel from '@/components/transactions/PausePanel'
 import BreakdownPanel from '@/components/transactions/BreakdownPanel'
+import NotMovingPanel from '@/components/transactions/NotMovingPanel'
 import OfficeProgressPanel from '@/components/transactions/OfficeProgressPanel'
 import LateConfirmationsPanel from '@/components/transactions/LateConfirmationsPanel'
 import Link from 'next/link'
@@ -185,6 +186,10 @@ type DetailWithExtra = BookingDetail & {
   completion_confirmed_at?: string | null
   completion_auto?:   boolean | null
   late_start_for?:    string | null
+  stopped_since?:          string | null
+  stopped_checked_at?:     string | null
+  no_location_since?:      string | null
+  no_location_checked_at?: string | null
   client_issue_reported_at?: string | null
   client_issue_resolved_at?: string | null
   // Goes up when the client changes the booking or it is decided; Approve and
@@ -2741,6 +2746,30 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                               onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
                             />
                           ) : null
+                        })()}
+
+                        {/* On the road: no movement, or no location from the phone, for
+                            30 min (vehicle-idle.scheduler). "Checked with the driver"
+                            stops the reminders. Keyed so the minutes re-count on a re-read. */}
+                        {(() => {
+                          const im = detail as { stopped_since?: string | null; stopped_checked_at?: string | null; no_location_since?: string | null; no_location_checked_at?: string | null; paused_at?: string | null }
+                          if (stage !== 'in_transit' || im.paused_at) return null
+                          const kind  = im.no_location_since ? 'no_location' as const : im.stopped_since ? 'not_moving' as const : null
+                          if (!kind) return null
+                          const since   = (kind === 'no_location' ? im.no_location_since : im.stopped_since)!
+                          const checked = (kind === 'no_location' ? im.no_location_checked_at : im.stopped_checked_at) ?? null
+                          return (
+                            <NotMovingPanel
+                              key={`${kind}:${since}:${checked ?? ''}`}
+                              bookingId={detail.booking_id}
+                              kind={kind}
+                              since={since}
+                              checkedAt={checked}
+                              canAct={(roleView === 'admin' || roleView === 'operations_manager') && !bookingReadOnly}
+                              allowed={canEdit}
+                              onUpdated={() => { void refreshDetail(detail.booking_id); void loadPage(true) }}
+                            />
+                          )
                         })()}
 
                         {/* Drop-off confirmations from the previous main driver's phone

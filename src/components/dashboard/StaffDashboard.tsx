@@ -140,6 +140,12 @@ function cardsFor(role: StaffRole, d: Data): CardSpec[] {
           count: q.late_start!.count, href: `${base}/booking-management`,
           icon: <Clock size={16} />, tone: 'red' as const,
         }] : []),
+        // A truck on the road not moving, or its phone silent, for 30+ min.
+        ...((q.not_moving?.count ?? 0) > 0 ? [{
+          label: 'Trucks not moving', hint: 'No movement or no location for 30+ min',
+          count: q.not_moving!.count, href: `${base}/booking-management`,
+          icon: <MapPin size={16} />, tone: 'red' as const,
+        }] : []),
         ...((q.late_confirmations?.count ?? 0) > 0 ? [{
           label: 'Late confirmations to check', hint: 'Accept or dismiss in the booking',
           count: q.late_confirmations!.count, href: `${base}/booking-management`,
@@ -183,6 +189,8 @@ function listsFor(role: StaffRole, d: Data): ListSpec[] {
         // Running 15+ min past the planned arrival (an older backend sends no queue).
         // Still Assigned 15+ min after the call time (late-start.scheduler; an older backend sends no queue).
         { title: 'Not started on time', empty: 'Every delivery due to leave has started.', bookings: q.late_start?.items ?? [], total: q.late_start?.count ?? 0 },
+        // Not moving / no location for 30+ min and not checked yet (vehicle-idle.scheduler; an older backend sends no queue).
+        { title: 'Trucks not moving', empty: 'Every truck on the road is moving.', bookings: q.not_moving?.items ?? [], total: q.not_moving?.count ?? 0 },
         { title: 'Delayed deliveries', empty: 'Every delivery on the road is on time.', bookings: q.delayed?.items ?? [], total: q.delayed?.count ?? 0 },
         // Late pickup / drop-off confirmations from a previous main driver's
         // phone (after a swap), waiting for Accept or Dismiss in the booking.

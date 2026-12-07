@@ -15,6 +15,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import { DirectionsRenderer } from '@/components/map/DirectionsRenderer'
 import { DetailsPanelContent } from '@/components/map/DetailsPanelContent'
 import { statusColor } from '@/components/map/status.colors'
+import { PALETTE } from '@/lib/palette'
 import { useAuthStore } from '@/lib/store/auth.store'
 import { useRouteMap } from '@/lib/hooks/useRouteMap'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
@@ -81,8 +82,15 @@ function TransitBookingRow({
   // Running late (delay.scheduler) and not paused: orange, with the minutes.
   const delayed         = !pausedReason && !!(booking as { delayed_since?: string | null }).delayed_since
   const delayMin        = (booking as { delay_minutes?: number | null }).delay_minutes ?? null
-  const color           = pausedReason ? '#ffea00' : delayed ? '#FF7A30' : statusColor(booking.status)
-  const label           = delayed ? `Delayed${delayMin ? ` · ${formatDuration(delayMin)}` : ''}` : fmtStatus(booking.status)
+  // Not moving / no location for 30 min (vehicle-idle.scheduler), not yet
+  // checked with the driver: red, ahead of Delayed (it needs a call now).
+  const idle            = booking as { stopped_since?: string | null; stopped_checked_at?: string | null; no_location_since?: string | null; no_location_checked_at?: string | null }
+  const idleLabel       = pausedReason || booking.status !== 'in_transit' ? null
+    : idle.no_location_since && !idle.no_location_checked_at ? 'No location'
+    : idle.stopped_since && !idle.stopped_checked_at ? 'Not moving'
+    : null
+  const color           = pausedReason ? '#ffea00' : idleLabel ? PALETTE.red : delayed ? '#FF7A30' : statusColor(booking.status)
+  const label           = idleLabel ?? (delayed ? `Delayed${delayMin ? ` · ${formatDuration(delayMin)}` : ''}` : fmtStatus(booking.status))
   const origin          = booking.origin?.split(',')[0] ?? '—'
   const lastDestAddress = booking.booking_destinations?.[booking.booking_destinations.length - 1]?.address
   const steps = bookingRouteSteps(booking as Parameters<typeof bookingRouteSteps>[0])

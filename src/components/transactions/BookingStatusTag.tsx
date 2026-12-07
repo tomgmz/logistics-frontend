@@ -92,6 +92,13 @@ const REPORT_KIND: Record<string, { label: string; phrase: string }> = {
 }
 
 const RED    = PALETTE.red
+
+/** "2:10 PM" in Manila time, for a sub-tag hint. */
+function clock(iso: unknown): string {
+  const at = new Date(String(iso))
+  return Number.isNaN(at.getTime()) ? 'earlier' : at.toLocaleTimeString('en-PH', {
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila' })
+}
 const ORANGE = PALETTE.orange
 const YELLOW = PALETTE.yellow
 
@@ -135,6 +142,21 @@ export function subTagsOf(b: Record<string, unknown>, { staff = false }: { staff
   if (staff && status === 'assigned' && b.late_start_for) {
     tags.push({ key: 'late_start', label: 'Late Start', color: RED,
       hint: 'Still Assigned 15 minutes or more after the driver call time' })
+  }
+  // On the road with no movement / no position for 30 min (vehicle-idle.scheduler),
+  // office only. Once someone checked with the driver it stays, quieter.
+  if (staff && status === 'in_transit' && !pausedAt) {
+    if (b.no_location_since) {
+      const checked = !!b.no_location_checked_at
+      tags.push({ key: 'no_location', label: checked ? 'No Location · Checked' : 'No Location', color: checked ? YELLOW : RED,
+        hint: `The driver's phone has sent no location since ${clock(b.no_location_since)}` +
+              (checked ? '. The office has checked with the driver.' : '. Call the driver.') })
+    } else if (b.stopped_since) {
+      const checked = !!b.stopped_checked_at
+      tags.push({ key: 'not_moving', label: checked ? 'Not Moving · Checked' : 'Not Moving', color: checked ? YELLOW : RED,
+        hint: `The truck has not moved since ${clock(b.stopped_since)}, away from the pickup point and the drop-offs` +
+              (checked ? '. The office has checked with the driver.' : '. Call the driver.') })
+    }
   }
   if (pausedAt && status === 'in_transit') {
     const reason = typeof b.pause_reason === 'string' ? pauseReasonLabel(b.pause_reason as never) : null

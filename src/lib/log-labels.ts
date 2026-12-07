@@ -128,6 +128,7 @@ const SYSTEM_SOURCE_LABEL: Record<string, string> = {
   'delay.scheduler':               'Delay check',
   'driver-call.scheduler':         'Driver call time reminders',
   'late-start.scheduler':          'Late start check',
+  'vehicle-idle.scheduler':        'Not moving check',
   'fleet-recheck.scheduler':       'Vehicle re-check reminders',
   'it-admin-render.scheduler':     'IT Administrator handover',
   'system-log-issues.scheduler':   'System log issue clean-up',
