@@ -4,16 +4,17 @@ import { Suspense, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { TabsMinimal } from '@/components/ui/untitled/tabs'
 import ConversationsView from './ConversationsView'
-import SupportTicketsView from './SupportTicketsView'
 
 /**
- * The Tickets page (Company Administrator + Operations Manager): client
- * Conversations (assistant → team chats, 2026-11-22) and Tickets (formal,
- * email-tracked) side by side, as Intercom and Zendesk keep chats and tickets
- * in one inbox. ?tab=tickets opens Tickets; notifications link
- * ?tab=conversations.
+ * The Support page (Company Administrator + Operations Manager), user
+ * 2026-12-07 (tickets removed):
+ *   Conversations  open client conversations, answered here
+ *   Transcripts    closed ones (resolved by staff or closed by themselves),
+ *                  read-only and final: the end of the flow
+ * ?tab=transcripts opens Transcripts; notifications link ?tab=conversations.
+ * An old ?tab=tickets link opens Conversations.
  */
-type Section = 'conversations' | 'tickets'
+type Section = 'conversations' | 'transcripts'
 
 export default function SupportDeskView() {
   return <Suspense fallback={null}><SupportDesk /></Suspense>
@@ -21,12 +22,12 @@ export default function SupportDeskView() {
 
 function SupportDesk() {
   const asked = useSearchParams().get('tab')
-  const [section, setSection] = useState<Section>(asked === 'tickets' ? 'tickets' : 'conversations')
+  const [section, setSection] = useState<Section>(asked === 'transcripts' ? 'transcripts' : 'conversations')
 
   const switcher = (
     <TabsMinimal
       label="Support section"
-      items={[{ id: 'conversations', label: 'Conversations' }, { id: 'tickets', label: 'Tickets' }]}
+      items={[{ id: 'conversations', label: 'Conversations' }, { id: 'transcripts', label: 'Transcripts' }]}
       selectedKey={section}
       onSelectionChange={(k) => {
         setSection(k)
@@ -37,5 +38,6 @@ function SupportDesk() {
     />
   )
 
-  return section === 'conversations' ? <ConversationsView switcher={switcher} /> : <SupportTicketsView switcher={switcher} />
+  // Keyed, so each tab keeps its own filters and an open panel doesn't carry over.
+  return <ConversationsView key={section} switcher={switcher} mode={section === 'transcripts' ? 'transcripts' : 'open'} />
 }

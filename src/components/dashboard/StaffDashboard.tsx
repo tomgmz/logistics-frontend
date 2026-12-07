@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import {
   AlertTriangle, CalendarCheck, CheckCircle2, ClipboardCheck, Gauge,
-  MapPin, ShieldAlert, Truck, Wrench, Clock, Ticket,
+  MapPin, ShieldAlert, Truck, Wrench, Clock, MessagesSquare,
 } from 'lucide-react'
 import AdminDashboard, { AdminDashboardSkeleton, CardLink, MetricRow, MetricRowSkeleton } from './AdminDashboard'
 import { TableCard } from '@/components/ui/untitled/table-card'
@@ -83,12 +83,12 @@ function cardsFor(role: StaffRole, d: Data): CardSpec[] {
     count: d.open_driver_reports, href: `${base}/reports`, icon: <ShieldAlert size={16} />, tone: 'red',
   }
 
-  // Client support tickets from the help assistant, worked on the Tickets page
-  // (the Company Administrator's and the Operations Manager's).
-  const ticketsCard: CardSpec = {
-    label: 'Client support tickets', hint: 'Reply by email, then mark resolved',
-    count: d.support_tickets.count, href: `${base}/support-tickets`,
-    icon: <Ticket size={16} />, tone: 'amber',
+  // Clients who asked for our team and have no answer yet, answered on the
+  // Support page's Conversations tab (tickets removed 2026-12-07).
+  const supportCard: CardSpec = {
+    label: 'Clients waiting for our team', hint: 'Answer in Support, then mark resolved',
+    count: d.support_waiting.count, href: `${base}/support-tickets?tab=conversations`,
+    icon: <MessagesSquare size={16} />, tone: 'amber',
   }
 
   switch (role) {
@@ -109,7 +109,7 @@ function cardsFor(role: StaffRole, d: Data): CardSpec[] {
         { label: 'In transit', hint: 'Follow them on the map', count: q.in_transit.count,
           href: `${base}/transit-tracking`, icon: <MapPin size={16} />, tone: 'cyan' },
         issuesCard,
-        ticketsCard,
+        supportCard,
         reportsCard,
       ]
     case 'fleet_manager':
@@ -133,7 +133,7 @@ function cardsFor(role: StaffRole, d: Data): CardSpec[] {
             v.return_odometer_due.count + notReady + v.service_overdue.count,
           href: `${base}/vehicle-management`, icon: <Truck size={16} />, tone: 'amber' },
         reportsCard,
-        ticketsCard,
+        supportCard,
         // Only while one waits, so the usual six-card layout is unchanged.
         ...((q.late_start?.count ?? 0) > 0 ? [{
           label: 'Not started on time', hint: 'Still Assigned 15+ min after the call time',
@@ -358,7 +358,7 @@ export default function StaffDashboard({ role }: { role: StaffRole }) {
   useEffect(() => { void load() }, [load])
   // Every queue here is a projection of bookings, vehicles and reports, so a
   // change to any of them re-reads.
-  useLiveTable(['live:bookings', 'live:trucks', 'live:driver_reports', 'live:support_tickets'], () => { void load() }, { debounceMs: 2_000 })
+  useLiveTable(['live:bookings', 'live:trucks', 'live:driver_reports', 'live:support_conversations'], () => { void load() }, { debounceMs: 2_000 })
 
   const base = BASE[role]
 

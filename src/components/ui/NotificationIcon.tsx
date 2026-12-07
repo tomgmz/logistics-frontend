@@ -82,11 +82,6 @@ const ACTIONABLE_TYPES = new Set([
   "driver.report",
   "driver.license_expiring_staff",
   "auth.password_reset_requested",
-  "support.ticket_opened",
-  "support.ticket_resolved",
-  "support.ticket_logged",
-  "support.ticket_replied",
-  "support.ticket_reopened",
   "support.chat_waiting",
   "support.chat_replied",
   "support.chat_resolved",
@@ -110,16 +105,16 @@ const BOOKINGS: FilterOption = { value: "booking", label: "Bookings" };
 const REPORTS: FilterOption  = { value: "driver", label: "Driver reports" };
 // "auth.*": password resets, and (IT Administrator) accounts signed out for safety.
 const RESETS: FilterOption   = { value: "auth", label: "Sign-in and passwords" };
-const TICKETS: FilterOption  = { value: "support", label: "Support tickets" };
+const SUPPORT: FilterOption  = { value: "support", label: "Support" };
 const VEHICLES: FilterOption = { value: "vehicle", label: "Vehicles" };
 
 const FILTERS_BY_ROLE: Record<string, FilterOption[]> = {
-  admin:              [ALL, UNREAD, BOOKINGS, REPORTS, VEHICLES, RESETS, TICKETS],
+  admin:              [ALL, UNREAD, BOOKINGS, REPORTS, VEHICLES, RESETS, SUPPORT],
   it_admin:           [ALL, UNREAD, RESETS],
   general_manager:    [ALL, UNREAD, BOOKINGS],
-  operations_manager: [ALL, UNREAD, BOOKINGS, REPORTS, TICKETS],
+  operations_manager: [ALL, UNREAD, BOOKINGS, REPORTS, SUPPORT],
   fleet_manager:      [ALL, UNREAD, BOOKINGS, REPORTS, VEHICLES],
-  client:             [ALL, UNREAD, BOOKINGS, TICKETS],
+  client:             [ALL, UNREAD, BOOKINGS, SUPPORT],
   driver:             [ALL, UNREAD, BOOKINGS, { value: "driver", label: "License" }],
 };
 const DEFAULT_FILTERS: FilterOption[] = [ALL, UNREAD];

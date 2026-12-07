@@ -1,20 +1,20 @@
 import { test, expect, type Page } from '@playwright/test'
 import { PORTAL, signInWithPassword, expectSignedInto, watch } from './support/session'
-import { createClient } from '@supabase/supabase-js'
 import { apiAs, type Api } from './support/api'
-import { backendEnv } from './support/env.cjs'
 
 /**
  * Support chat (docs/testing/8338 Test Cases.xlsx, area "Support chat", CHAT-…):
- * the help assistant, our team and tickets in one conversation.
+ * the help assistant and our team in one conversation (tickets removed
+ * 2026-12-07).
  *
  *   client asks the assistant (saved) → "Talk to our team" (same thread) →
  *   Operations Manager answers from Support → Conversations (becomes owner) →
  *   client answers → a colleague must take over → collision warning →
- *   owner alerted → resolve + reopen.
+ *   owner alerted → resolve (final: Transcripts, read-only) → the client's
+ *   new question starts a linked conversation.
  * Plus the access rules (another client, the staff inbox) and the state rules.
  *
- * Screens in the browser: CHAT-001…004 and 015. The rest through the TEST API
+ * Screens in the browser: CHAT-001…004, 014, 028 and 033. The rest through the TEST API
  * (same calls the screens make). Email, the 15-minute email, auto-close and
  * after-hours need a clock / inbox hook and are not automated here.
  * Runs in order; a failure skips the rest (Blocked in the workbook).
@@ -24,7 +24,7 @@ test.describe.configure({ mode: 'serial', timeout: 240_000 })
 
 const CLIENT = 'client011'
 const OTHER_CLIENT = 'client012'
-// CHAT-027 and CHAT-028 only need a signed-in client: their own account keeps
+// CHAT-028 only needs a signed-in client: its own account keeps
 // client011 under the 10-sign-ins-per-15-minutes limit across the file.
 const ASK_CLIENT = 'client014'
 // Its own Operations account: 10 sign-ins per account per 15 minutes across the whole run.
@@ -223,17 +223,6 @@ test('CHAT-008 a client message alerts the owner', async () => {
   }, { timeout: 10_000 }).toBeTruthy()
 })
 
-test('CHAT-009 resolve, and a client message within 7 days reopens it', async () => {
-  const ops = await session(OPS)
-  await ops.post(`support/inbox/${convId}/resolve`)
-  expect((await conversation()).status).toBe('resolved')
-  const client = await session(CLIENT)
-  await client.post(`support/conversations/${convId}/messages`, { content: 'Sorry, it is not solved yet.' })
-  const d = await client.get(`support/conversations/${convId}`)
-  expect(d.status).toBe('waiting')
-  expect(d.messages.some((m: { meta?: { event?: string } }) => m.meta?.event === 'reopened')).toBeTruthy()
-})
-
 test("CHAT-010 another client cannot read or write someone else's conversation", async () => {
   const other = await session(OTHER_CLIENT)
   expect((await other.tryCall('GET', `support/conversations/${convId}`)).status).toBe(404)
@@ -288,91 +277,55 @@ test('CHAT-015 Mine counts only the open conversations you own', async () => {
   expect(body.meta.counts.mine).toBe(body.meta.total)
 })
 
-// ── The Tickets table is live (user 2026-11-22: "real time when it detects any
-// email or status changes"). The page is opened once and never reloaded.
-let ticketId = ''
-let ticketSubject = ''
-
-test('CHAT-025 Tickets table updates live when a ticket is opened or resolved', async ({ page }) => {
-  await browserSignIn(page, ADMIN)
-  await expectSignedInto(page, PORTAL.admin)
-  await page.goto(`${PORTAL.admin}/support-tickets?tab=tickets`)
-  await page.getByRole('tab', { name: /^All/ }).click()
-  await expect(page.getByRole('table')).toBeVisible({ timeout: 20_000 })
-
-  // From this run's conversation, or (run on its own) any of the client's.
-  const clientId = (convId
-    ? (await conversation()).client_id
-    : (await (await session(CLIENT)).get('support/conversations'))[0]?.client_id) as string
-  expect(clientId, 'client011 needs a conversation (run CHAT-001 once)').toBeTruthy()
-  ticketSubject = `Live table check ${Date.now()}`
+// ── Resolve is final (user 2026-12-07): the conversation becomes a read-only
+// transcript; nobody writes in it again; a new question is a new conversation.
+test('CHAT-009 resolve is final: Transcripts, and nobody can write in it', async () => {
   const ops = await session(OPS)
-  const ticket = await ops.post('support/tickets/staff', {
-    client_id: clientId, category: 'other', subject: ticketSubject,
-    message: 'Opened by the live-table regression test.',
-  })
-  ticketId = ticket.ticket_id
-  const row = page.getByRole('button', { name: new RegExp(ticketSubject) })
-  await expect(row).toBeVisible({ timeout: 20_000 })
-  await expect(row).toContainText('Open')
+  await ops.post(`support/inbox/${convId}/resolve`)
+  expect((await conversation()).status).toBe('resolved')
 
-  await ops.patch(`support/tickets/${ticketId}/resolve`, { note: 'Resolved by the live-table test.' })
-  await expect(row).toContainText('Resolved', { timeout: 20_000 })
+  const client = await session(CLIENT)
+  const write = await client.tryCall('POST', `support/conversations/${convId}/messages`, { content: 'Sorry, it is not solved yet.' })
+  expect(write.status).toBe(409)
+  expect(write.body.code).toBe('closed')
+  expect((await client.tryCall('POST', `support/conversations/${convId}/lines`, { lines: [{ author: 'client', text: 'again?' }] })).status).toBe(409)
+  const reply = await ops.tryCall('POST', `support/inbox/${convId}/messages`, { content: 'One more thing.' })
+  expect(reply.status).toBe(409)
+  expect(reply.body.code).toBe('closed')
+  expect((await ops.tryCall('POST', `support/inbox/${convId}/take-over`)).status).toBe(409)
+  // Reopen is gone.
+  expect((await ops.tryCall('POST', `support/inbox/${convId}/reopen`)).status).toBe(404)
+  expect((await conversation()).status).toBe('resolved')
+
+  // In Transcripts (Reached our team), no longer among the open ones.
+  const closed = await (await ops.ctx.get('support/inbox?status=resolved&page=1&limit=100')).json()
+  expect((closed.data as { conversation_id: string }[]).some((r) => r.conversation_id === convId)).toBeTruthy()
+  const open = await (await ops.ctx.get('support/inbox?status=open&page=1&limit=100')).json()
+  expect((open.data as { conversation_id: string }[]).some((r) => r.conversation_id === convId)).toBeFalsy()
+  expect(closed.meta.counts.closed).toBe(closed.meta.counts.resolved + closed.meta.counts.assistant_closed)
 })
 
-test('CHAT-026 an email reply shows on the open ticket without reloading', async ({ page }) => {
-  await browserSignIn(page, ADMIN)
-  await expectSignedInto(page, PORTAL.admin)
-  await page.goto(`${PORTAL.admin}/support-tickets?tab=tickets`)
-  await page.getByRole('tab', { name: /^All/ }).click()
-  await page.getByRole('button', { name: new RegExp(ticketSubject) }).click()
-  await expect(page.getByText(/Email replies \(/)).toHaveCount(0)
-  // Let the page's live connection come up first: a change made before it
-  // subscribes is only picked up on the next refresh (found in a full run).
-  await page.waitForTimeout(4_000)
-
-  // What the inbound email webhook writes (Resend can't email the test setup).
-  const db = createClient(backendEnv.SUPABASE_URL, backendEnv.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
-  const { error } = await db.from('support_ticket_replies').insert({
-    ticket_id: ticketId, direction: 'client', from_email: 'client@example.com', from_name: 'Live Test',
-    body_text: 'Thanks, received by email.', email_id: `e2e-${Date.now()}`,
-  })
-  expect(error, error?.message).toBeNull()
-
-  await expect(page.getByText('Email replies (1)')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText('Thanks, received by email.')).toBeVisible()
+test('CHAT-032 a new question from a closed conversation starts a linked one', async () => {
+  const client = await session(CLIENT)
+  const fresh = await client.post('support/conversations', { title: 'Still not solved', follows_id: convId })
+  expect(fresh.follows_id).toBe(convId)
+  expect(fresh.status).toBe('assistant')
+  const d = await client.get(`support/conversations/${fresh.conversation_id}`)
+  expect(d.follows_reference).toBe(reference)
+  // Another client's closed conversation is never linked (404).
+  const other = await session(OTHER_CLIENT)
+  expect((await other.tryCall('POST', 'support/conversations', { title: 'x', follows_id: convId })).status).toBe(404)
 })
 
-// ── Submit a ticket (user 2026-11-22: Zendesk's "Submit a request" next to chat)
-async function resolveOpenTicketsOf(clientTag: string) {
-  const client = await session(clientTag)
-  const mine: { ticket_id: string; status: string }[] = await client.get('support/tickets/mine')
-  const ops = await session(OPS)
-  for (const t of mine.filter((x) => x.status === 'open')) await ops.patch(`support/tickets/${t.ticket_id}/resolve`, { note: 'Test clean-up.' })
-}
-
-test('CHAT-027 client submits a ticket from the Tickets tab', async ({ page }) => {
-  await resolveOpenTicketsOf(ASK_CLIENT)
-  await browserSignIn(page, ASK_CLIENT)
-  await expectSignedInto(page, PORTAL.client)
-  await openHelp(page)
-  const panel = page.getByRole('dialog', { name: 'Help assistant' })
-  await panel.getByRole('tab', { name: /Tickets$/ }).click()
-  await panel.getByRole('button', { name: /Submit a ticket/ }).click()
-
-  await panel.getByRole('button', { name: 'Submit ticket' }).click()
-  await expect(panel.getByText('Add a short subject.')).toBeVisible()
-  await expect(panel.getByText(/Describe the problem in a sentence or two/)).toBeVisible()
-
-  const subject = `Damaged cartons ${Date.now()}`
-  await panel.locator('#ticket-subject').fill(subject)
-  await panel.locator('#ticket-details').fill('Two cartons arrived crushed at the Makati drop-off.')
-  await panel.getByRole('button', { name: 'Submit ticket' }).click()
-  // Asks once before sending.
-  const confirm = page.getByRole('dialog').filter({ hasText: 'Submit this ticket?' })
-  await confirm.getByRole('button', { name: 'Submit ticket' }).click()
-  await expect(panel.getByText(/Ticket TCK-\d+ is open\. We emailed you a copy/)).toBeVisible({ timeout: 15_000 })
-  await expect(panel.getByText(subject)).toBeVisible()
+test('CHAT-033 Transcripts tab shows the closed conversation read-only', async ({ page }) => {
+  await browserSignIn(page, ADMIN)
+  await expectSignedInto(page, PORTAL.admin)
+  await page.goto(`${PORTAL.admin}/support-tickets?tab=transcripts`)
+  await expect(page.getByRole('tab', { name: 'Transcripts' })).toHaveAttribute('aria-selected', 'true')
+  await page.getByRole('button', { name: new RegExp(reference) }).first().click()
+  await expect(page.getByText(/This transcript is final/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Mark resolved|Reopen|Turn into ticket/ })).toHaveCount(0)
 })
 
 test('CHAT-028 only one "Talk to our team" button in a chat', async ({ page }) => {
@@ -387,61 +340,4 @@ test('CHAT-028 only one "Talk to our team" button in a chat', async ({ page }) =
   // The test setup has no AI key: the keyword fallback offers the team.
   await expect(panel.getByText(/Sorry, I don't have an answer|Is it one of these/)).toBeVisible({ timeout: 15_000 })
   await expect(panel.getByRole('button', { name: 'Talk to our team' })).toHaveCount(1)
-})
-
-test('CHAT-029 a sixth open ticket is refused', async () => {
-  await resolveOpenTicketsOf(CLIENT)
-  const client = await session(CLIENT)
-  for (let i = 0; i < 5; i++) {
-    await client.post('support/tickets', { category: 'other', subject: `Limit check ${i}`, message: 'Filling up to the open-ticket limit.' })
-  }
-  const sixth = await client.tryCall('POST', 'support/tickets', { category: 'other', subject: 'One too many', message: 'This one should be refused.' })
-  expect(sixth.status).toBe(429)
-  expect(sixth.body.message).toMatch(/open tickets/)
-  await resolveOpenTicketsOf(CLIENT)
-})
-
-test('CHAT-030 turn a conversation into a ticket (simple hand-off)', async () => {
-  const ops = await session(OPS)
-  const before = await ops.get(`support/inbox/${convId}`)
-  // CHAT-007 left the Operations account as the owner; take it in case another run moved it.
-  if (before.assigned_to && before.assignee_name && before.status !== 'resolved') await ops.post(`support/inbox/${convId}/take-over`)
-  const ticket = await ops.post(`support/inbox/${convId}/ticket`, { category: 'booking', subject: 'Booking help from chat' })
-  expect(ticket.reference).toMatch(/^TCK-/)
-  const after = await ops.get(`support/inbox/${convId}`)
-  expect(after.status).toBe('resolved')
-  expect(after.ticket_reference).toBe(ticket.reference)
-  expect(after.messages.at(-1).content).toMatch(new RegExp(`Continued as ticket ${ticket.reference}`))
-  expect((await ops.tryCall('POST', `support/inbox/${convId}/ticket`, { category: 'booking', subject: 'Again' })).status).toBe(409)
-
-  const client = await session(CLIENT)
-  const mine: { reference: string; status: string }[] = await client.get('support/tickets/mine')
-  expect(mine.find((t) => t.reference === ticket.reference)?.status).toBe('open')
-  // A new message reopens the chat; the ticket is left alone.
-  await client.post(`support/conversations/${convId}/messages`, { content: 'One more question, not about the ticket.' })
-  expect((await client.get(`support/conversations/${convId}`)).status).toBe('waiting')
-  const still: { reference: string; status: string }[] = await client.get('support/tickets/mine')
-  expect(still.find((t) => t.reference === ticket.reference)?.status).toBe('open')
-})
-
-test('CHAT-031 staff reply to a ticket from the Support page', async ({ page }) => {
-  const client = await session(CLIENT)
-  const clientId = ((await client.get('support/conversations'))[0]?.client_id) as string
-  const subject = `Reply on the page ${Date.now()}`
-  const ops = await session(OPS)
-  await ops.post('support/tickets/staff', { client_id: clientId, category: 'other', subject, message: 'Opened by the ticket-reply test.' })
-
-  await browserSignIn(page, ADMIN)
-  await expectSignedInto(page, PORTAL.admin)
-  await page.goto(`${PORTAL.admin}/support-tickets?tab=tickets`)
-  await page.getByRole('button', { name: new RegExp(subject) }).click()
-  await expect(page.getByRole('link', { name: /Open thread in Gmail/ })).toHaveCount(1)
-  await expect(page.getByText(/Reply all in Gmail|New email/)).toHaveCount(0)
-
-  const reply = 'Hello! We checked the booking and corrected the drop-off address.'
-  await page.getByRole('textbox', { name: 'Reply to the client' }).fill(reply)
-  await page.getByRole('button', { name: 'Send reply' }).click()
-  await expect(page.getByText('Email replies (1)')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByText(reply)).toBeVisible()
-  await expect(page.getByText(/\(our team\)/)).toBeVisible()
 })

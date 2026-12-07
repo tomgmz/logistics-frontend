@@ -19,7 +19,7 @@ import { supabase } from '@/lib/supabase'
 export type LiveTopic =
   | 'live:trucks' | 'live:truck_models' | 'live:driver_reports' | 'live:bookings' | 'live:documents'
   | 'live:users' | 'live:password_resets' | 'live:audit_logs' | 'live:system_logs' | 'live:system_log_issues' | 'live:catalog'
-  | 'live:tracking' | 'live:support_tickets' | 'live:support_conversations'
+  | 'live:tracking' | 'live:support_conversations'
   | 'live:routes' // a booking's route changed (trip.service announceRouteChanged); id = booking_id
 
 /** Called with the changed row's id (null when the signal carries none). */

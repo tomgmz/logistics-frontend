@@ -48,7 +48,7 @@ export default function ClientLayout({ children }: { children: ReactNode }) {
         <ContractEndedBanner />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
       </ReusableDashboardShell>
-      {/* FAQ assistant + support tickets, clients only. */}
+      {/* FAQ assistant + support conversations, clients only. */}
       <HelpAssistant />
     </>
   )

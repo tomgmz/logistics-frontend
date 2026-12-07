@@ -97,8 +97,8 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   'audit-logs':           'Audit Logs (Company Administrator)',
   // Incidents drivers raise from the road (the driver app's Reports tab).
   'reports':              'Reports',
-  // Client support: the Support page (Conversations + Tickets, renamed from
-  // "Tickets" 2026-11-22) and the dashboard queue. The key stays.
+  // Client support: the Support page (Conversations + Transcripts; tickets
+  // removed 2026-12-07) and the dashboard card. The key stays.
   'support-tickets':      'Support',
 }
 

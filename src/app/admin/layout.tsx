@@ -7,12 +7,11 @@ import {
   Truck,
   CalendarRange,
   MapPin,
-  CreditCard,
   History,
   MonitorCog,
   LayoutDashboard,
   TriangleAlert,
-  Ticket,
+  MessagesSquare,
 } from 'lucide-react'
 import { archiveNavItem } from '@/components/archive/archiveNav'
 import ReusableDashboardShell from '@/components/layout/ReusableDashboardShell'
@@ -74,7 +73,7 @@ const adminNavItems = [
   {
     href: '/admin/support-tickets',
     label: 'Support',
-    icon: <Ticket size={20} />,
+    icon: <MessagesSquare size={20} />,
   },
   // Every archived record of this portal, one tab per module (2026-11-11).
   archiveNavItem('admin'),

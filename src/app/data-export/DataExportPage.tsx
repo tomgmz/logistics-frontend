@@ -126,7 +126,7 @@ export default function DataExportPage() {
               </h1>
               <p className="text-white/40 text-[0.8rem] leading-relaxed">
                 A copy of everything your company had in 8338 Logistics: spreadsheets of your
-                bookings, drop-offs, cargo, stop times, tickets and messages, plus your delivery
+                bookings, drop-offs, cargo, stop times, support conversations and messages, plus your delivery
                 documents and proof photos.
               </p>
             </div>

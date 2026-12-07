@@ -8,8 +8,8 @@ import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
-  ArrowLeft, ArrowUp, Bot, CheckCircle2, ChevronRight, Home, ImagePlus, Inbox, Mail, MessageCircleQuestion,
-  MessageSquare, Search, Send, Ticket, UserRound, Users, X, Loader2,
+  ArrowLeft, ArrowUp, Bot, ChevronRight, Home, ImagePlus, Mail, MessageCircleQuestion,
+  MessageSquare, Search, Send, UserRound, Users, X, Loader2, Lock,
 } from 'lucide-react'
 import { ASSETS } from '@/lib/data'
 import { roleLabel } from '@/lib/roles'
@@ -18,16 +18,11 @@ import SearchClearButton from '@/components/ui/SearchClearButton'
 import { useClientMessages, ClientMessagesPanel } from './ClientMessages'
 
 import { useAuthStore } from '@/lib/store/auth.store'
-import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { getApiErrorMessage } from '@/lib/api-error'
-import { formatDateTime } from '@/app/utils/timeFormat'
 import { FAQ, matchFaq, looksLikeInquiry, smallTalk, STARTER_QUESTIONS, PUBLIC_STARTER_QUESTIONS, type FaqEntry, type FaqMatch } from '@/lib/support/faq'
+import { supportService, OPEN_HELP_EVENT, type HelpTab } from '@/lib/services/support.service'
 import {
-  supportService, TICKET_CATEGORY_LABEL, OPEN_HELP_EVENT, openedByStaff,
-  type HelpTab, type SupportTicket,
-} from '@/lib/services/support.service'
-import {
-  supportChatService, CHAT_STATUS_LABEL, canStillReopen,
+  supportChatService, CHAT_STATUS_LABEL,
   type ChatConversation, type ChatDetail, type ChatMessage, type ChatStatus,
 } from '@/lib/services/support-chat.service'
 import { useSupportConversationChannel, useSupportUserChannel } from '@/lib/hooks/useSupportChat'
@@ -36,7 +31,6 @@ import { useTurnstile } from '@/lib/hooks/useTurnstile'
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock'
 import PhotoSendDialog, { MAX_PHOTO_BYTES } from '@/components/messaging/PhotoSendDialog'
 import MessagePhoto from '@/components/messaging/MessagePhoto'
-import TicketRequestForm from './TicketRequestForm'
 import AssistantText from './AssistantText'
 import { loadVisitorChat, saveVisitorChat } from '@/lib/support/visitorChat'
 import { openSignInPopup } from '@/lib/signInPopup'
@@ -47,9 +41,12 @@ import { openSignInPopup } from '@/lib/signInPopup'
  *   audience="client"  the client portal: the assistant answers first; "Talk to
  *                      our team" hands the SAME conversation to the Operations
  *                      Managers and Company Administrators (staff inbox =
- *                      Conversations tab on Tickets). Their replies come here,
- *                      and by email when the client is away (replying to that
- *                      email adds to the conversation). Saved on the server.
+ *                      Support page, Conversations tab). Their replies come
+ *                      here, and by email when the client is away (replying to
+ *                      that email adds to the conversation). Saved on the server.
+ *                      A closed conversation is final (2026-12-07): read-only,
+ *                      with "Ask a new question", which starts a new one
+ *                      linked back to it (staff see it in Transcripts).
  *   audience="public"  the landing page: assistant answers for anyone, not
  *                      saved; when it can't help, a visitor is sent to the
  *                      contact form (a signed-in client still hands over).
@@ -57,7 +54,8 @@ import { openSignInPopup } from '@/lib/signInPopup'
  * Layout (user 2026-11-21, after Onfleet's Intercom messenger): 400 x up to
  * 704 px on desktop, full screen on phones. Home (greeting, recent message,
  * "Ask a question", search for help) and, for clients, a bottom bar Home /
- * Messages / Tickets. A conversation opens over them with a back arrow.
+ * Messages (Tickets removed 2026-12-07). A conversation opens over them with a
+ * back arrow.
  *
  * Messages lists the conversations (2026-11-22). Older one-to-one messages a
  * staff member sent the client (ClientMessages) stay under "Earlier messages",
@@ -173,9 +171,9 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   const pathname  = usePathname()
   const mounted   = useSyncExternalStore(noopSubscribe, () => true, () => false)
   // Conversations with the team need a client account; a visitor is pointed to the contact form.
-  const canTicket = user?.role === 'client'
+  const isClientUser = user?.role === 'client'
   const isPublic  = audience === 'public'
-  const saves     = canTicket // signed-in clients' conversations are kept on the server
+  const saves     = isClientUser // signed-in clients' conversations are kept on the server
 
   const [open, setOpen] = useState(false)
   const [tab,  setTab]  = useState<HelpTab>('home')
@@ -188,15 +186,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   // Below `sm` the panel is full-screen; keep the page under it still (iOS).
   const isMobile = useIsMobile()
   useBodyScrollLock(open && isMobile)
-  const inbox = useClientMessages(!isPublic && canTicket ? user?.user_id : undefined, open && tab === 'messages' && showEarlier)
+  const inbox = useClientMessages(!isPublic && isClientUser ? user?.user_id : undefined, open && tab === 'messages' && showEarlier)
   const { openConversation } = inbox
 
   const nextId = useRef(1)
   const freshGreeting = useCallback((): Msg[] => [
-    isPublic && !canTicket
+    isPublic && !isClientUser
       ? { id: 0, from: 'bot', text: PUBLIC_GREETING, suggestions: PUBLIC_STARTER_QUESTIONS, at: new Date().toISOString() }
       : { id: 0, from: 'bot', text: GREETING, suggestions: STARTER_QUESTIONS, at: new Date().toISOString() },
-  ], [isPublic, canTicket])
+  ], [isPublic, isClientUser])
   const [messages, setMessages] = useState<Msg[]>(freshGreeting)
   const [input, setInput] = useState('')
   const [helped, setHelped] = useState<Record<number, boolean>>({})
@@ -213,7 +211,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     () => useAuthStore.persist.hasHydrated(),
     () => false,
   )
-  const keepsLocally = isPublic && !canTicket
+  const keepsLocally = isPublic && !isClientUser
   const [restoreDone, setRestoreDone] = useState(false)
   const messageCount = useRef(1)
   messageCount.current = messages.length
@@ -264,9 +262,10 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   const [photo,      setPhoto]      = useState<File | null>(null)
   const [staffTyping, setStaffTyping] = useState<string | null>(null)
   const status: ChatStatus = conv?.status ?? 'assistant'
-  // With the team once handed over; an assistant-only chat that closed after
-  // 24 quiet hours carries on with the assistant.
+  // With the team once handed over (also when it closed after that).
   const withTeam = status !== 'assistant' && !(status === 'resolved' && !conv?.handed_over_at)
+  // Closed for good (resolved by our team or by itself): read-only.
+  const closedForGood = status === 'resolved'
   const fileRef  = useRef<HTMLInputElement>(null)
 
   // ── The client's conversations ──
@@ -279,12 +278,6 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     finally { setChatsLoading(false) }
   }, [saves, isPublic])
 
-  const [tickets,        setTickets]        = useState<SupportTicket[]>([])
-  // Tickets tab: the "Submit a ticket" form, and the last one sent (confirmation).
-  const [requestOpen,    setRequestOpen]    = useState(false)
-  const [submitted,      setSubmitted]      = useState<SupportTicket | null>(null)
-  const [ticketsLoading, setTicketsLoading] = useState(false)
-
   const scroller = useRef<HTMLDivElement>(null)
 
   // ── Saving the assistant part: each question + answer, in order ──
@@ -295,12 +288,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   const queue = useRef<Promise<void>>(Promise.resolve())
   // Which chat lines reached the server, so a handover sends any that didn't.
   const savedIds = useRef<Set<number>>(new Set())
+  // The closed conversation a new one was started from ("Ask a new question").
+  const followsRef = useRef<string | null>(null)
 
   /** Make the conversation on the server (first question), once. */
   const ensureConv = useCallback(async (title: string): Promise<string | null> => {
     if (!saves || isPublic) return null
     if (convIdRef.current) return convIdRef.current
-    const c = await supportChatService.start(title)
+    const c = await supportChatService.start(title, followsRef.current)
+    followsRef.current = null
     convIdRef.current = c.conversation_id
     setConvId(c.conversation_id)
     setConv(c)
@@ -405,8 +401,12 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     }
   }, [toMsg])
 
-  /** A new conversation: the assistant's greeting, nothing saved until the first question. */
-  const newChat = useCallback((from: Exclude<HelpTab, 'chat'>) => {
+  /**
+   * A new conversation: the assistant's greeting, nothing saved until the first
+   * question. followsId: the closed conversation it was started from.
+   */
+  const newChat = useCallback((from: Exclude<HelpTab, 'chat'>, followsId: string | null = null) => {
+    followsRef.current = followsId
     queue.current = Promise.resolve()
     savedIds.current = new Set()
     convIdRef.current = null
@@ -449,7 +449,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   })
   useSupportUserChannel(!isPublic && saves ? user?.user_id : undefined, (id) => {
     void loadChats()
-    // Resolved / reopened while open: pick up the new status.
+    // Resolved while open: pick up the new status (the composer closes).
     if (id === convIdRef.current && open && tab === 'chat') {
       void supportChatService.get(id).then((d) => setConv(d)).catch(() => {})
     }
@@ -468,15 +468,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     return () => window.removeEventListener(OPEN_HELP_EVENT, onOpen)
   }, [openConversation])
 
-  // Arrived from /messages, a push tap (clientMessagesHref) or a ticket
-  // notification (?chat=tickets): open that tab.
+  // Arrived from /messages or a push tap (clientMessagesHref): open Messages.
+  // An old ticket notification (?chat=tickets, removed 2026-12-07) lands there too.
   useEffect(() => {
     if (isPublic) return
     const params = new URLSearchParams(window.location.search)
     const wanted = params.get('chat')
     if (wanted !== 'messages' && wanted !== 'tickets') return
     setOpen(true)
-    setTab(wanted)
+    setTab('messages')
     // A masked code (or an older link's raw id); the address drops it below.
     const conversationId = unmaskId('conversation', params.get('conversation'))
     if (conversationId) { setShowEarlier(true); void openConversation(conversationId) }
@@ -513,18 +513,11 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
   }, [messages, typing, staffTyping])
 
-  const loadTickets = useCallback(async () => {
-    setTicketsLoading(true)
-    try { setTickets(await supportService.mine()) } catch { /* keep the last list */ }
-    finally { setTicketsLoading(false) }
-  }, [])
-
   // Loaded when the panel opens (not only on their tab) so the bottom bar's
-  // badges and Home's "Recent message" are right straight away.
-  useEffect(() => { if (open && canTicket) { void loadTickets(); void loadChats() } }, [open, canTicket, loadTickets, loadChats])
+  // badge and Home's "Recent message" are right straight away.
+  useEffect(() => { if (open && isClientUser) void loadChats() }, [open, isClientUser, loadChats])
   // Also once on load, for the launcher's unread badge.
   useEffect(() => { void loadChats() }, [loadChats])
-  useLiveTable(['live:support_tickets'], () => { void loadTickets() }, { enabled: open && canTicket })
 
   /**
    * A question about 8338 with no confident answer: offer the near matches,
@@ -542,18 +535,18 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
         }
       : {
           from: 'bot',
-          text: canTicket
+          text: isClientUser
             ? 'Sorry, I don\'t have an answer for that. Our team can help: tap "Talk to our team" and they will reply here.'
             : 'Sorry, I don\'t have an answer for that. Our team can help: send them a message and they will reply by email.',
           offerTicket: true,
           inquiry,
         }
-  ), [canTicket])
+  ), [isClientUser])
 
   // A visitor's AI questions carry an invisible Cloudflare check (one per
   // question); a signed-in client's go with their session instead.
   const captcha = useTurnstile('assistant')
-  const visitor = !canTicket
+  const visitor = !isClientUser
 
   /**
    * Ask the AI: an answer written from the knowledge and citing it, "off
@@ -616,7 +609,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     // Hi / thanks / bye: answered at once, never "no answer" and never the AI.
     const talk = smallTalk(q)
     if (talk) {
-      const starters = isPublic && !canTicket ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS
+      const starters = isPublic && !isClientUser ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS
       reply(talk === 'greeting'
         ? { from: 'bot', text: 'Hi! What can I help you with? Ask about bookings, tracking, deliveries or your account, or pick a common question.', suggestions: starters }
         : talk === 'thanks'
@@ -628,15 +621,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     // Every typed question goes to the AI, which reads the whole FAQ and
     // understands Filipino / Taglish and rewording. The keyword matches are
     // only the fallback ("Is it one of these?") when the AI can't answer.
-    const matches = matchFaq(q, 3, !canTicket)
+    const matches = matchFaq(q, 3, !isClientUser)
     void askAi(q, earlier, matches)
-  }, [push, reply, askAi, canTicket, isPublic, typing, messages])
+  }, [push, reply, askAi, isClientUser, isPublic, typing, messages])
 
   const pick = useCallback((entry: FaqEntry) => {
     if (typing) return
     push({ from: 'client', text: entry.question })
-    reply({ from: 'bot', text: entry.answer, faq: entry, inquiry: !!entry.contact, offerTicket: !canTicket && !!entry.contact })
-  }, [push, reply, typing, canTicket])
+    reply({ from: 'bot', text: entry.answer, faq: entry, inquiry: !!entry.contact, offerTicket: !isClientUser && !!entry.contact })
+  }, [push, reply, typing, isClientUser])
 
   /** "Talk to our team": the same conversation goes to the staff inbox. */
   const handOver = useCallback(async () => {
@@ -676,10 +669,14 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
       if (attachmentUrl) await openChatConversation(convId, chatFrom)
       else setMessages((prev) => (prev.some((x) => x.serverId === m.message_id) ? prev : [...prev, toMsg(m, authors)]))
       setInput('')
-      setConv((c) => (c ? { ...c, status: 'waiting', resolved_at: null } : c))
+      setConv((c) => (c ? { ...c, status: 'waiting' } : c))
       void loadChats()
     } catch (e) {
       setSendError(getApiErrorMessage(e, 'The message could not be sent. Please try again.'))
+      // Closed meanwhile (resolved by our team): show it closed, keep the text.
+      if ((e as { response?: { data?: { code?: string } } })?.response?.data?.code === 'closed') {
+        void supportChatService.get(convId).then((d) => setConv(d)).catch(() => {})
+      }
     } finally {
       setSending(false)
     }
@@ -695,7 +692,6 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     setPhoto(file)
   }
 
-  const openCount = useMemo(() => tickets.filter((t) => t.status === 'open').length, [tickets])
   const chatUnread = useMemo(() => chats.reduce((n, c) => n + (c.unread_count ?? 0), 0), [chats])
   const totalUnread = inbox.totalUnread + chatUnread
 
@@ -718,16 +714,16 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
   // match what's typed.
   const helpMatches = useMemo(() => {
     const q = helpQuery.trim()
-    if (q.length < 2) return (isPublic && !canTicket ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS).slice(0, 5)
-    return matchFaq(q, 5, !canTicket).map((m) => m.entry)
-  }, [helpQuery, isPublic, canTicket])
+    if (q.length < 2) return (isPublic && !isClientUser ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS).slice(0, 5)
+    return matchFaq(q, 5, !isClientUser).map((m) => m.entry)
+  }, [helpQuery, isPublic, isClientUser])
 
   // Home's "Recent message": the newest conversation that reached the team.
   const recent = useMemo(() => chats.find((c) => c.status !== 'assistant') ?? null, [chats])
   const earlierCount = inbox.conversations.length
 
   if (!mounted) return null
-  if (!isPublic && !canTicket) return null
+  if (!isPublic && !isClientUser) return null
 
   // On Transit Tracking the map has its own button bottom-right on phones.
   const lift = pathname?.startsWith('/client/tracking') ? 'bottom-20 lg:bottom-5' : 'bottom-5'
@@ -765,7 +761,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     </div>
   )
 
-  // Floating at the bottom of Messages and Tickets, as Intercom's "Send us a message": a new conversation.
+  // Floating at the bottom of Messages, as Intercom's "Send us a message": a new conversation.
   const askPill = (from: Exclude<HelpTab, 'chat'>) => (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
       <button
@@ -804,8 +800,6 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
     </span>
   )
 
-  // What the composer does now.
-  const closedForGood = withTeam && conv ? !canStillReopen(conv) : false
   const teamName = staffTyping
 
   const panel = (
@@ -821,7 +815,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
           transition={{ duration: 0.18 }}
           className="ff-darker fixed inset-0 font-medium z-[59] flex flex-col overflow-hidden bg-[#0d0d0d] sm:inset-auto sm:bottom-[88px] sm:right-5 sm:h-[min(704px,calc(100dvh-112px))] sm:w-[400px] sm:rounded-2xl sm:border sm:border-white/[0.08] sm:shadow-2xl"
         >
-          {tab === 'home' || (tab !== 'chat' && !canTicket) ? (
+          {tab === 'home' || (tab !== 'chat' && !isClientUser) ? (
             // ── Home ─────────────────────────────────────────────────────────
             <div className="relative min-h-0 flex-1 overflow-y-auto">
               <div
@@ -841,7 +835,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
 
                 <div className="mt-6 space-y-3">
                   {/* Recent message: the newest conversation with the team. */}
-                  {canTicket && recent && (
+                  {isClientUser && recent && (
                     <button
                       type="button"
                       onClick={() => void openChatConversation(recent.conversation_id, 'home')}
@@ -862,7 +856,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                         {(convId && status === 'assistant') || (!convId && messages.length > 1) ? 'Continue your question' : 'Ask a question'}
                       </span>
                       <span className="block text-[14px] text-white/50">
-                        {canTicket ? 'Instant answers · our team takes over if needed' : 'Instant answers about our service'}
+                        {isClientUser ? 'Instant answers · our team takes over if needed' : 'Instant answers about our service'}
                       </span>
                     </span>
                     <Send size={17} className="shrink-0 text-[var(--color-cyan)]" />
@@ -930,7 +924,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                 </div>
               </div>
             </div>
-          ) : tab === 'messages' && canTicket && user ? (
+          ) : tab === 'messages' && isClientUser && user ? (
             // ── Messages ─────────────────────────────────────────────────────
             showEarlier ? (
               inbox.thread ? (
@@ -1012,7 +1006,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                   <p className="truncate text-[13px] text-white/40">
                     {withTeam
                       ? (teamName ? `${teamName} is typing…` : `${CHAT_STATUS_LABEL[status]} · Mon–Sat 8 AM–5 PM`)
-                      : canTicket ? 'Instant answers · our team takes over if needed' : 'Instant answers about our service'}
+                      : isClientUser ? 'Instant answers · our team takes over if needed' : 'Instant answers about our service'}
                   </p>
                 </div>
                 {closeButton}
@@ -1062,7 +1056,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                         </p>
                       )}
 
-                      {m.faq?.link && (canTicket || !m.faq.link.href.startsWith('/client')) && (
+                      {m.faq?.link && (isClientUser || !m.faq.link.href.startsWith('/client')) && (
                         <Link
                           href={m.faq.link.href}
                           onClick={() => setOpen(false)}
@@ -1073,7 +1067,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                       )}
 
                       {/* Forgot password / can't sign in: "Forgot password?" is in the sign-in pop-up. */}
-                      {!canTicket && m.faq?.signIn && (
+                      {!isClientUser && m.faq?.signIn && (
                         <button
                           type="button"
                           onClick={() => { setOpen(false); openSignInPopup() }}
@@ -1098,7 +1092,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                             setQuestionsAfter(nextId.current)
                             reply({
                               from: 'bot',
-                              text: canTicket
+                              text: isClientUser
                                 ? 'Sorry about that. Our team can look into it: tap "Talk to our team" and they will reply here.'
                                 : 'Sorry about that. Our team can help: send them a message and they will reply by email.',
                               offerTicket: true,
@@ -1125,15 +1119,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
 
                       {/* Clients use the single "Talk to our team" button below the chat; a
                           visitor's goes to the contact form, under the answer. */}
-                      {!m.history && !withTeam && m.offerTicket && !canTicket && (
+                      {!m.history && !withTeam && m.offerTicket && !isClientUser && (
                         <button
                           type="button"
-                          onClick={canTicket ? () => void handOver() : toContactForm}
+                          onClick={isClientUser ? () => void handOver() : toContactForm}
                           disabled={handing}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--color-cyan)] px-3 py-1.5 text-[13px] font-bold text-[#0a0a0a] hover:opacity-90 disabled:opacity-50"
                         >
                           {handing ? <Loader2 size={13} className="animate-spin" /> : <Users size={13} />}
-                          {canTicket ? 'Talk to our team' : 'Message our team'}
+                          {isClientUser ? 'Talk to our team' : 'Message our team'}
                         </button>
                       )}
                     </div>
@@ -1147,7 +1141,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                         <div className="max-w-[85%] space-y-1.5">
                           <p className="text-[13px] text-white/45">Have another question?</p>
                           <div className="flex flex-wrap gap-1.5">
-                            {(isPublic && !canTicket ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS).map((s) => (
+                            {(isPublic && !isClientUser ? PUBLIC_STARTER_QUESTIONS : STARTER_QUESTIONS).map((s) => (
                               <button
                                 key={s.id}
                                 type="button"
@@ -1169,7 +1163,7 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                 {withTeam && staffTyping && <TypingBubble staff label={`${staffTyping} is typing`} />}
 
                 {/* Still with the assistant: a way to the team at any time. */}
-                {canTicket && !withTeam && !convLoading && messages.some((m) => m.from === 'client') && (
+                {isClientUser && !withTeam && !closedForGood && !convLoading && messages.some((m) => m.from === 'client') && (
                   <div className="flex justify-center pt-1">
                     <button type="button" onClick={() => void handOver()} disabled={handing || typing}
                       className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-3 py-1.5 text-[13px] text-white/70 hover:border-[var(--color-cyan)]/40 hover:text-white disabled:opacity-40">
@@ -1186,9 +1180,15 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
               <PhotoSendDialog file={photo} onCancel={() => setPhoto(null)} onSend={(url, caption) => { setPhoto(null); void sendToTeam(caption, url) }} />
 
               {closedForGood ? (
-                <div className="shrink-0 border-t border-white/[0.07] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[13px] text-white/50">
-                  This conversation is closed.{' '}
-                  <button type="button" onClick={() => newChat(chatFrom)} className="font-semibold text-[var(--color-cyan)]">Start a new one</button>
+                // Final (2026-12-07): nothing more is added here; a new question is a new conversation.
+                <div className="flex shrink-0 flex-col items-center gap-2 border-t border-white/[0.07] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center">
+                  <p className="flex items-center gap-1.5 text-[13px] text-white/50">
+                    <Lock size={12} /> This conversation is closed and can&apos;t be answered.
+                  </p>
+                  <button type="button" onClick={() => newChat(chatFrom, convId)}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-cyan)] px-4 py-2 text-[15px] font-bold text-[#0a0a0a] [@media(hover:hover)]:hover:brightness-110">
+                    Ask a new question <Send size={14} />
+                  </button>
                 </div>
               ) : (
                 <form
@@ -1229,95 +1229,13 @@ export default function HelpAssistant({ audience = 'client' }: { audience?: 'cli
                 </form>
               )}
             </>
-          ) : (
-            // ── Tickets (Intercom's Tickets space, in place of Help) ─────────
-            <>
-            {requestOpen ? (
-              <>
-                <div className="relative flex shrink-0 items-center justify-center border-b border-white/[0.07] px-12 py-3.5">
-                  <button type="button" onClick={() => setRequestOpen(false)} aria-label="Back to tickets"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-white/60 hover:bg-white/5 hover:text-white">
-                    <ArrowLeft size={18} />
-                  </button>
-                  <p className="text-[15px] font-bold text-white">Submit a ticket</p>
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2">{closeButton}</div>
-                </div>
-                <TicketRequestForm
-                  onCancel={() => setRequestOpen(false)}
-                  onDone={(t) => { setRequestOpen(false); setSubmitted(t); void loadTickets() }}
-                />
-              </>
-            ) : (
-            <>
-            {titleBar('Tickets')}
-            <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-20 pt-4">
-              {submitted && (
-                <p role="status" className="mb-3 rounded-lg border border-[#3AF626]/30 bg-[#3AF626]/[0.06] px-3 py-2 text-[13px] leading-snug text-[#3AF626]">
-                  Ticket {submitted.reference} is open. We emailed you a copy{user?.email ? ` at ${user.email}` : ''}; our team replies by email.
-                </p>
-              )}
-              {ticketsLoading && tickets.length === 0 ? (
-                <p className="flex items-center gap-2 text-[14px] text-white/45"><Loader2 size={13} className="animate-spin" /> Loading your tickets…</p>
-              ) : tickets.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 py-10 text-center">
-                  <Inbox size={28} className="text-white/20" />
-                  <p className="text-[14px] text-white/45">No tickets yet. Submit one for something that needs a formal record, like a complaint or a claim. For a quick question, ask in Messages.</p>
-                </div>
-              ) : (
-                <ul className="space-y-2">
-                  {tickets.map((t) => (
-                    <li key={t.ticket_id} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[13px] font-bold text-white/70">{t.reference}</span>
-                        <span
-                          className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] font-bold"
-                          style={t.status === 'open'
-                            ? { color: '#ffea00', borderColor: 'rgba(255,234,0,0.35)', background: 'rgba(255,234,0,0.08)' }
-                            : { color: 'var(--color-cyan)', borderColor: 'rgba(77,249,237,0.35)', background: 'rgba(77,249,237,0.08)' }}
-                        >
-                          {t.status === 'open' ? 'Waiting for reply' : <><CheckCircle2 size={10} /> Resolved</>}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[15px] font-semibold text-white">{t.subject}</p>
-                      <p className="text-[13px] text-white/40">
-                        {TICKET_CATEGORY_LABEL[t.category]}
-                        {t.bookings?.reference_number ? ` · ${t.bookings.reference_number}` : ''}
-                        {' · '}{formatDateTime(t.created_at)}
-                        {openedByStaff(t) ? ' · Opened by our team' : ''}
-                      </p>
-                      {t.resolution_note && (
-                        <p className="mt-2 rounded-lg bg-white/[0.04] px-2.5 py-2 text-[13px] leading-snug text-white/70">{t.resolution_note}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p className="mt-4 text-[12px] leading-snug text-white/30">
-                Ticket replies come by email. To add details to a ticket, reply to its email.
-              </p>
-            </div>
-            {/* Zendesk's "Submit a request", next to chat. */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-              <button
-                type="button"
-                onClick={() => { setSubmitted(null); setRequestOpen(true) }}
-                className="pointer-events-auto inline-flex items-center gap-2 rounded-xl bg-[var(--color-cyan)] px-4 py-2.5 text-[15px] font-bold text-[#0a0a0a] shadow-[0_8px_24px_rgba(0,0,0,0.45)] hover:brightness-110"
-              >
-                Submit a ticket <Send size={14} />
-              </button>
-            </div>
-            </div>
-            </>
-            )}
-          </>
-          )}
+          ) : null}
 
           {/* Bottom bar: clients only, hidden in a conversation. */}
-          {canTicket && tab !== 'chat' && !(tab === 'messages' && showEarlier && inbox.thread) && (
-            <nav className="grid shrink-0 grid-cols-3 border-t border-white/[0.07] bg-[#0d0d0d] pb-[env(safe-area-inset-bottom)]" role="tablist" aria-label="Help sections">
-              {([['home', 'Home', Home], ['messages', 'Messages', MessageSquare], ['tickets', 'Tickets', Ticket]] as const).map(([key, label, Icon]) => {
-                const badge = key === 'messages' ? totalUnread : key === 'tickets' ? openCount : 0
+          {isClientUser && tab !== 'chat' && !(tab === 'messages' && showEarlier && inbox.thread) && (
+            <nav className="grid shrink-0 grid-cols-2 border-t border-white/[0.07] bg-[#0d0d0d] pb-[env(safe-area-inset-bottom)]" role="tablist" aria-label="Help sections">
+              {([['home', 'Home', Home], ['messages', 'Messages', MessageSquare]] as const).map(([key, label, Icon]) => {
+                const badge = key === 'messages' ? totalUnread : 0
                 return (
                   <button
                     key={key}

@@ -1,6 +1,5 @@
 import proxyApi, { initCsrf } from '@/lib/api/auth.api'
 import type { PagedResponse, PageRequest } from '@/lib/hooks/useServerTable'
-import type { SupportTicket, TicketCategory } from '@/lib/services/support.service'
 
 /**
  * Client support conversations (2026-11-22): the help assistant, our team and
@@ -8,8 +7,10 @@ import type { SupportTicket, TicketCategory } from '@/lib/services/support.servi
  *
  *   assistant  the client is with the help assistant (staff don't see it in Waiting)
  *   waiting    handed to the team, or the client wrote again: the team owes a reply
- *   replied    the team answered; the client owes one (3 quiet days → resolved)
- *   resolved   closed; a client message within 7 days reopens it
+ *   replied    the team answered; the client owes one (reminder at 3 quiet days, closed at 7)
+ *   resolved   closed for good (2026-12-07): a read-only transcript (staff
+ *              Transcripts tab). The client's next question starts a new
+ *              conversation, linked back with follows_id.
  */
 
 export type ChatStatus = 'assistant' | 'waiting' | 'replied' | 'resolved'
@@ -44,9 +45,11 @@ export interface ChatConversation {
   assignee_name?:      string | null
   resolved_at:         string | null
   resolved_reason:     'staff' | 'auto' | null
-  ticket_id:           string | null
-  /** The ticket it was turned into (reference only; the conversation closed then). */
-  ticket_reference?:   string | null
+  /** Who resolved it (null when it closed by itself: resolved_reason 'auto'). */
+  resolver_name?:      string | null
+  /** The closed conversation this one follows up. */
+  follows_id:          string | null
+  follows_reference?:  string | null
   created_at:          string
   /** List rows only. */
   last_message?:       { author: ChatAuthor; content: string; created_at: string } | null
@@ -62,22 +65,19 @@ export interface ChatDetail extends ChatConversation {
   client_email?: string | null
 }
 
-export type InboxStatus = 'waiting' | 'mine' | 'replied' | 'resolved' | 'all'
-export interface InboxCounts { waiting: number; mine: number; replied: number; resolved: number; all: number }
+/**
+ * Staff inbox views. Conversations tab (open): waiting, mine, replied, open.
+ * Transcripts tab (closed, final): resolved (reached the team),
+ * assistant_closed (the assistant answered alone), closed (all).
+ */
+export type InboxStatus = 'waiting' | 'mine' | 'replied' | 'open' | 'resolved' | 'assistant_closed' | 'closed'
+export type InboxCounts = Record<InboxStatus, number>
 
 export const CHAT_STATUS_LABEL: Record<ChatStatus, string> = {
   assistant: 'Answered by assistant',
   waiting:   'Waiting for team',
   replied:   'Team replied',
-  resolved:  'Resolved',
-}
-
-/** How many days after resolving a client message still reopens it. */
-export const REOPEN_DAYS = 7
-
-export function canStillReopen(c: Pick<ChatConversation, 'status' | 'resolved_at'>): boolean {
-  if (c.status !== 'resolved' || !c.resolved_at) return true
-  return Date.now() - new Date(c.resolved_at).getTime() <= REOPEN_DAYS * 86_400_000
+  resolved:  'Closed',
 }
 
 export const supportChatService = {
@@ -86,9 +86,10 @@ export const supportChatService = {
     const { data } = await proxyApi.get<{ data: ChatConversation[] }>('/support/conversations')
     return data.data ?? []
   },
-  async start(title: string): Promise<ChatConversation> {
+  /** followsId: the closed conversation the client asked again from. */
+  async start(title: string, followsId?: string | null): Promise<ChatConversation> {
     await initCsrf()
-    const { data } = await proxyApi.post<{ data: ChatConversation }>('/support/conversations', { title })
+    const { data } = await proxyApi.post<{ data: ChatConversation }>('/support/conversations', { title, ...(followsId ? { follows_id: followsId } : {}) })
     return data.data
   },
   async get(id: string): Promise<ChatDetail> {
@@ -134,12 +135,6 @@ export const supportChatService = {
     const { data } = await proxyApi.post<{ data: ChatMessage }>(`/support/inbox/${id}/messages`, body)
     return data.data
   },
-  /** Turn the conversation into a ticket; the conversation closes ("Continued as ticket …"). */
-  async toTicket(id: string, input: { category: TicketCategory; subject: string; booking_id?: string | null }): Promise<SupportTicket> {
-    await initCsrf()
-    const { data } = await proxyApi.post<{ data: SupportTicket }>(`/support/inbox/${id}/ticket`, input)
-    return data.data
-  },
   async takeOver(id: string): Promise<ChatConversation> {
     await initCsrf()
     const { data } = await proxyApi.post<{ data: ChatConversation }>(`/support/inbox/${id}/take-over`)
@@ -152,12 +147,6 @@ export const supportChatService = {
   async resolve(id: string): Promise<ChatConversation> {
     await initCsrf()
     const { data } = await proxyApi.post<{ data: ChatConversation }>(`/support/inbox/${id}/resolve`)
-    return data.data
-  },
-  /** Staff reopen a resolved conversation; required before they can reply in it. */
-  async reopen(id: string): Promise<ChatConversation> {
-    await initCsrf()
-    const { data } = await proxyApi.post<{ data: ChatConversation }>(`/support/inbox/${id}/reopen`)
     return data.data
   },
 }

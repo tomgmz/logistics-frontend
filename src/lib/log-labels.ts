@@ -83,6 +83,7 @@ const AUDIT_ACTION_LABEL: Record<string, string> = {
   support_ticket_reopened:                'Support ticket reopened by a client reply',
   support_ticket_reopened_by_staff:       'Support ticket reopened by staff',
   support_chat_reopened:                  'Client conversation reopened by staff',
+  support_chat_follow_up:                 'Client answered a closed conversation by email (follow-up started)',
   vehicle_restored:                       'Vehicle restored',
   vehicle_model_restored:                 'Vehicle model restored',
 }

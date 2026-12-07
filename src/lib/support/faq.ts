@@ -5,7 +5,7 @@
  *
  * Deliberately rule-based, not an AI model: every answer here was written
  * against how the system actually behaves, so the assistant can't invent a
- * policy. When nothing matches well, it says so and offers a ticket.
+ * policy. When nothing matches well, it says so and offers "Talk to our team".
  *
  * Keep answers in step with the system. The rules they describe live in:
  *   booking lead time / limits   backend booking.service (validateScheduleDate), lib/booking-limits
@@ -21,7 +21,7 @@ export interface FaqEntry {
   keywords:  string[]
   /** Where in the portal this is done, offered as a button with the answer. */
   link?:     { href: string; label: string }
-  /** Ticket topic to pre-select if this answer didn't help. */
+  /** The topic this answer is about. */
   category:  'booking' | 'delivery' | 'tracking' | 'documents' | 'account' | 'other'
   /** Only for visitors on the landing page (signed-in clients never need it). */
   audience?: 'public'
@@ -224,8 +224,7 @@ export const FAQ: FaqEntry[] = [
     answer:
       'Through the bell at the top of the portal (approval, rejection, delivery finished and more) and by email ' +
       'for the important steps, like a finished delivery that needs your confirmation. When you talk to our team ' +
-      'in the help assistant, their replies show in Messages, and by email if you are away. Support tickets are ' +
-      'answered by email.',
+      'in the help assistant, their replies show in Messages, and by email if you are away.',
     keywords: ['notification', 'notify', 'email', 'contact me', 'updates', 'alerts', 'bell', 'message'],
     category: 'account',
   },

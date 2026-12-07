@@ -1,11 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowUp, Bot, CheckCircle2, ChevronRight, Eye, Hand, ImagePlus, Loader2, Mail, MessagesSquare, Ticket, UserRound } from 'lucide-react'
-import ReusableModal from '@/components/layout/ReusableModal'
-import Dropdown from '@/components/ui/Dropdown'
-import { FieldError, errorBorder } from '@/components/ui/FieldError'
-import { TICKET_CATEGORY_LABEL, type TicketCategory } from '@/lib/services/support.service'
+import { AlertTriangle, ArrowUp, Bot, CheckCircle2, ChevronRight, Eye, Hand, ImagePlus, Link2, Loader2, Lock, Mail, MessagesSquare, ScrollText, UserRound } from 'lucide-react'
 import TableEmptyState from '@/components/ui/TableEmptyState'
 import SidePanel from '@/components/ui/SidePanel'
 import { useModuleAccess, writeAccess } from '@/components/layout/ModuleAccess'
@@ -29,16 +25,21 @@ import PhotoSendDialog, { MAX_PHOTO_BYTES } from '@/components/messaging/PhotoSe
 import { useDiscardDraftGuard } from './useDiscardDraftGuard'
 import {
   supportChatService, CHAT_STATUS_LABEL,
-  type ChatDetail, type ChatMessage, type ChatStatus, type InboxStatus,
+  type ChatDetail, type ChatMessage, type ChatStatus, type InboxCounts, type InboxStatus,
 } from '@/lib/services/support-chat.service'
 
 /**
  * Client conversations, the staff side (2026-11-22): what the help assistant
  * passed to the team, answered here by any Operations Manager or Company
- * Administrator (the client sees who). Waiting = the team owes a reply;
- * Team replied = the client does (reminder at 3 quiet days, closed at 7); Resolved; All (also
- * what the assistant answered alone). Replies the client misses for 15
+ * Administrator (the client sees who). Replies the client misses for 15
  * minutes are emailed to them; their emailed answers land here marked "by email".
+ *
+ * Two tabs share this view (user 2026-12-07, tickets removed):
+ *   open         Conversations: Waiting for team / Mine / Team replied / All open
+ *                (also chats still with the assistant). Mark resolved is final.
+ *   transcripts  Transcripts: every closed conversation, read-only. Resolved
+ *                (reached the team) / Assistant only / All. Nothing reopens; the
+ *                client's next question starts a new conversation ("Follows CHT-…").
  *
  * Collisions, as Zendesk does it: the first to reply owns the conversation
  * ("Handled by …", Mine tab); others read it and "Take over" to reply;
@@ -46,13 +47,28 @@ import {
  * unseen reply asks to confirm first.
  */
 
-const STATUS_TABS: { key: InboxStatus; label: string }[] = [
-  { key: 'waiting',  label: 'Waiting for team' },
-  { key: 'mine',     label: 'Mine' },
-  { key: 'replied',  label: 'Team replied' },
-  { key: 'resolved', label: 'Resolved' },
-  { key: 'all',      label: 'All' },
-]
+export type DeskMode = 'open' | 'transcripts'
+
+const STATUS_TABS: Record<DeskMode, { key: InboxStatus; label: string }[]> = {
+  open: [
+    { key: 'waiting', label: 'Waiting for team' },
+    { key: 'mine',    label: 'Mine' },
+    { key: 'replied', label: 'Team replied' },
+    { key: 'open',    label: 'All open' },
+  ],
+  transcripts: [
+    { key: 'resolved',         label: 'Reached our team' },
+    { key: 'assistant_closed', label: 'Assistant only' },
+    { key: 'closed',           label: 'All' },
+  ],
+}
+
+const NO_COUNTS: InboxCounts = { waiting: 0, mine: 0, replied: 0, open: 0, resolved: 0, assistant_closed: 0, closed: 0 }
+
+/** "Closed by Ana Cruz" / "Closed automatically". */
+function closedBy(c: { resolved_reason: 'staff' | 'auto' | null; resolver_name?: string | null }): string {
+  return c.resolved_reason === 'auto' || !c.resolver_name ? 'Automatically' : c.resolver_name
+}
 
 const STATUS_STYLE: Record<ChatStatus, { color: string; border: string; bg: string }> = {
   assistant: { color: '#c4c4c4', border: 'rgba(255,255,255,0.15)', bg: 'rgba(255,255,255,0.04)' },
@@ -81,13 +97,14 @@ function since(iso: string | null | undefined): string {
   return `${Math.round(h / 24)} days`
 }
 
-export default function ConversationsView({ switcher }: { switcher?: ReactNode }) {
-  // Tickets tier: Read Only can read, not reply, resolve or open a ticket.
+export default function ConversationsView({ switcher, mode = 'open' }: { switcher?: ReactNode; mode?: DeskMode }) {
+  // Support tier: Read Only can read, not reply or resolve.
   const { canEdit } = useModuleAccess()
   const me = useAuthStore((s) => s.user)
+  const transcripts = mode === 'transcripts'
 
   const [search,       setSearch]       = useState('')
-  const [statusFilter, setStatusFilter] = useState<InboxStatus>('waiting')
+  const [statusFilter, setStatusFilter] = useState<InboxStatus>(transcripts ? 'resolved' : 'waiting')
   // Oldest first is the queue order (longest waiting); newest first by default.
   const [sort,         setSort]         = useState<'desc' | 'asc'>('desc')
   const debouncedSearch = useDebouncedValue(search.trim())
@@ -98,12 +115,14 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
   const table = useServerTable(
     (q) => supportChatService.inboxPage({ ...q, status: statusFilter, sort, ...(debouncedSearch && { search: debouncedSearch }) }),
     `${statusFilter}|${debouncedSearch}|${sort}`,
-    { errorMessage: 'Could not load conversations. Please try again.', cacheKey: 'support-conversations' },
+    { errorMessage: transcripts ? 'Could not load transcripts. Please try again.' : 'Could not load conversations. Please try again.',
+      cacheKey: transcripts ? 'support-transcripts' : 'support-conversations' },
   )
   const { rows, loading, error, page, setPage, pageSize: PAGE_SIZE, total, totalPages } = table
   const load = table.reload
   useLiveTable(['live:support_conversations'], () => { void load(true) })
-  const counts = table.meta?.counts ?? { waiting: 0, mine: 0, replied: 0, resolved: 0, all: 0 }
+  const counts = table.meta?.counts ?? NO_COUNTS
+  const total0 = transcripts ? counts.closed : counts.open
 
   const TH = 'px-4 md:px-6 py-2 text-left text-xs font-semibold whitespace-nowrap text-[#818181]'
   const TD = 'px-4 md:px-6 py-4'
@@ -116,14 +135,14 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
         <TableCard.Root className="flex flex-col flex-[1_0_auto] lg:flex-1 lg:min-h-0">
           <FilterBar
             layout="split"
-            search={{ value: search, onChange: setSearch, placeholder: 'Search conversation, client or message' }}
+            search={{ value: search, onChange: setSearch, placeholder: transcripts ? 'Search transcript, client or message' : 'Search conversation, client or message' }}
             fields={[orderField(ORDER_LABELS.newest)]}
             values={orderRules(sort === 'asc')}
             onChange={(v) => setSort(isReversed(v) ? 'asc' : 'desc')}
             leading={
               <TabsMinimal
-                label="Conversation status"
-                items={STATUS_TABS.map(({ key, label }) => ({ id: key, label: `${label} (${counts[key]})` }))}
+                label={transcripts ? 'Transcript type' : 'Conversation status'}
+                items={STATUS_TABS[mode].map(({ key, label }) => ({ id: key, label: `${label} (${counts[key]})` }))}
                 selectedKey={statusFilter}
                 onSelectionChange={setStatusFilter}
               />
@@ -133,7 +152,7 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
           {loading ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 py-16">
               <div className="w-9 h-9 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: 'var(--color-cyan)' }} />
-              <p className="text-sm text-white/45">Loading conversations…</p>
+              <p className="text-sm text-white/45">{transcripts ? 'Loading transcripts…' : 'Loading conversations…'}</p>
             </div>
           ) : error ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6">
@@ -146,7 +165,9 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
               <table className="data-table min-w-[960px]">
                 <thead className="sticky top-0 z-10">
                   <tr className="h-11 border-b border-[#424242]">
-                    {['Conversation', 'Question', 'Client', 'Latest', 'Waiting', 'Handled by', 'Status'].map((h) => (
+                    {(transcripts
+                      ? ['Conversation', 'Question', 'Client', 'Last message', 'Closed', 'Closed by', 'Handled by']
+                      : ['Conversation', 'Question', 'Client', 'Latest', 'Waiting', 'Handled by', 'Status']).map((h) => (
                       <th key={h} className={TH}>{h}</th>
                     ))}
                     <th className={`${TH} w-12`}><span className="sr-only">open</span></th>
@@ -182,16 +203,31 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
                         <td className={`${TD} max-w-[260px] truncate text-[#c4c4c4]`}>
                           <TruncatedText>{c.last_message ? `${c.last_message.author === 'client' ? '' : c.last_message.author === 'staff' ? 'Team: ' : 'Assistant: '}${c.last_message.content}` : '—'}</TruncatedText>
                         </td>
-                        <td className={`${TD} whitespace-nowrap`}>
-                          <div className="text-white">{c.status === 'waiting' ? since(c.last_message_at) : '—'}</div>
-                          <div className="text-[#818181]">{formatDate(c.last_message_at)} {formatTime(c.last_message_at)}</div>
-                        </td>
-                        <td className={`${TD} whitespace-nowrap ${c.assigned_to === me?.user_id ? 'text-[var(--color-cyan)]' : 'text-[#c4c4c4]'}`}>
-                          {c.assigned_to ? (c.assigned_to === me?.user_id ? 'You' : c.assignee_name ?? 'A colleague') : <span className="text-[#818181]">Nobody yet</span>}
-                        </td>
-                        <td className={TD}>
-                          <StatusBadge status={c.status} />
-                        </td>
+                        {transcripts ? (
+                          <>
+                            <td className={`${TD} whitespace-nowrap`}>
+                              <div className="text-white">{c.resolved_at ? formatDate(c.resolved_at) : '—'}</div>
+                              <div className="text-[#818181]">{c.resolved_at ? formatTime(c.resolved_at) : ''}</div>
+                            </td>
+                            <td className={`${TD} whitespace-nowrap ${c.resolved_reason === 'auto' ? 'text-[#818181]' : 'text-[#c4c4c4]'}`}>{closedBy(c)}</td>
+                            <td className={`${TD} whitespace-nowrap text-[#c4c4c4]`}>
+                              {c.assigned_to ? (c.assigned_to === me?.user_id ? 'You' : c.assignee_name ?? 'A colleague') : <span className="text-[#818181]">{c.handed_over_at ? 'Nobody' : 'Assistant only'}</span>}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className={`${TD} whitespace-nowrap`}>
+                              <div className="text-white">{c.status === 'waiting' ? since(c.last_message_at) : '—'}</div>
+                              <div className="text-[#818181]">{formatDate(c.last_message_at)} {formatTime(c.last_message_at)}</div>
+                            </td>
+                            <td className={`${TD} whitespace-nowrap ${c.assigned_to === me?.user_id ? 'text-[var(--color-cyan)]' : 'text-[#c4c4c4]'}`}>
+                              {c.assigned_to ? (c.assigned_to === me?.user_id ? 'You' : c.assignee_name ?? 'A colleague') : <span className="text-[#818181]">Nobody yet</span>}
+                            </td>
+                            <td className={TD}>
+                              <StatusBadge status={c.status} />
+                            </td>
+                          </>
+                        )}
                         <td className={TD}><ChevronRight size={18} className="text-[#818181]" aria-hidden /></td>
                       </tr>
                     )
@@ -200,16 +236,18 @@ export default function ConversationsView({ switcher }: { switcher?: ReactNode }
               </table>
               {rows.length === 0 && (
                 <TableEmptyState
-                  icon={MessagesSquare}
-                  filtered={counts.all > 0}
-                  title={counts.all === 0 ? 'No conversations yet'
-                    : statusFilter === 'waiting' && !search.trim() ? 'Nobody is waiting' : undefined}
-                  message={counts.all === 0
-                    ? 'When a client taps "Talk to our team" in the help assistant, the conversation appears here.'
-                    : statusFilter === 'waiting' && !search.trim()
+                  icon={transcripts ? ScrollText : MessagesSquare}
+                  filtered={total0 > 0}
+                  title={total0 === 0 ? (transcripts ? 'No transcripts yet' : 'No open conversations')
+                    : !transcripts && statusFilter === 'waiting' && !search.trim() ? 'Nobody is waiting' : undefined}
+                  message={total0 === 0
+                    ? (transcripts
+                        ? 'When a conversation is marked resolved, or closes by itself, its transcript is kept here.'
+                        : 'When a client taps "Talk to our team" in the help assistant, the conversation appears here.')
+                    : !transcripts && statusFilter === 'waiting' && !search.trim()
                       ? 'Every client who asked for the team has an answer.'
-                      : 'No conversations match your search or filters.'}
-                  onClear={() => { setSearch(''); setStatusFilter('all'); setSort('desc'); setPage(1) }}
+                      : transcripts ? 'No transcripts match your search or filters.' : 'No conversations match your search or filters.'}
+                  onClear={() => { setSearch(''); setStatusFilter(transcripts ? 'closed' : 'open'); setSort('desc'); setPage(1) }}
                 />
               )}
             </div>
@@ -315,7 +353,7 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
       const code = (e as { response?: { data?: { code?: string } } })?.response?.data?.code
       if (code === 'updated') { setStale(getApiErrorMessage(e, 'A colleague replied while you were writing.')); await fetchDetail(id, true) }
       else if (code === 'assigned') { setError(getApiErrorMessage(e, 'A colleague is handling this conversation.')); await fetchDetail(id, true) }
-      else if (code === 'resolved') { setError(getApiErrorMessage(e, 'This conversation is resolved. Reopen it before replying.')); await fetchDetail(id, true) }
+      else if (code === 'closed') { setError(getApiErrorMessage(e, 'This conversation is closed and moved to Transcripts.')); await fetchDetail(id, true); onChanged() }
       else setError(getApiErrorMessage(e, 'The reply could not be sent. Please try again.'))
     } finally {
       setSending(false)
@@ -338,30 +376,12 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
     }
   }
 
-  // Resolved: staff reopen it on purpose before replying (user 2026-11-29).
-  const [reopening, setReopening] = useState(false)
-  async function reopen() {
-    if (!id) return
-    setReopening(true)
-    try {
-      await supportChatService.reopen(id)
-      appToast.success(`${detail?.reference ?? 'Conversation'} reopened. You can reply now.`, { action: 'support-chat-reopen', entityId: id })
-      await fetchDetail(id, true)
-      onChanged()
-    } catch (e) {
-      appToast.error(getApiErrorMessage(e, 'Could not reopen it.'), { action: 'support-chat-reopen', entityId: id })
-      await fetchDetail(id, true)
-    } finally {
-      setReopening(false)
-    }
-  }
-
   async function resolve() {
     if (!id) return
     setResolving(true)
     try {
       await supportChatService.resolve(id)
-      appToast.success(`${detail?.reference ?? 'Conversation'} marked resolved. The client was told.`, { action: 'support-chat-resolve', entityId: id })
+      appToast.success(`${detail?.reference ?? 'Conversation'} resolved and moved to Transcripts. The client was told.`, { action: 'support-chat-resolve', entityId: id })
       await fetchDetail(id, true)
       onChanged()
     } catch (e) {
@@ -382,13 +402,12 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
   }
 
   const inAssistant = detail?.status === 'assistant'
-  // Resolved after reaching the team: Reopen first, then reply.
-  const isResolved = detail?.status === 'resolved' && !!detail?.handed_over_at
+  // Closed is final (2026-12-07): a read-only transcript, no composer, no buttons.
+  const isClosed = detail?.status === 'resolved'
   // Someone else owns it: read it, or take it over to reply.
   const ownedByOther = !!detail?.assigned_to && detail.assigned_to !== meId
-  const [ticketOpen, setTicketOpen] = useState(false)
   // Only a reply the composer is showing counts as a draft.
-  const hasDraft = !!id && !!detail && !inAssistant && !isResolved && !ownedByOther && input.trim().length > 0
+  const hasDraft = !!id && !!detail && !inAssistant && !isClosed && !ownedByOther && input.trim().length > 0
   useEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
 
   return (
@@ -396,7 +415,7 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
       <SidePanel
         open={!!id}
         onClose={onClose}
-        label="Conversation"
+        label={isClosed ? 'Transcript' : 'Conversation'}
         // Darker Grotesque, as in the client's chat (user 2026-11-22).
         className="ff-darker"
         title={detail ? `${detail.reference} · ${detail.company_name ?? 'Client'}` : 'Conversation'}
@@ -412,16 +431,17 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
                 <button type="button" onClick={() => setStale(null)} className="rounded-md px-2 py-1 text-white/60 hover:bg-white/5">Keep editing</button>
               </div>
             )}
-            {inAssistant ? (
-              <p className="text-xs text-white/45">The assistant answered this client; they didn&apos;t ask for the team, so there is nothing to reply to.</p>
-            ) : isResolved ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
-                <CheckCircle2 size={13} /> <span className="flex-1">This conversation is resolved. Reopen it to reply. A message from the client reopens it by itself.</span>
-                <button type="button" onClick={() => void reopen()} {...writeAccess(canEdit && !reopening)}
-                  className="rounded-md px-2.5 py-1 font-bold text-[#0a0a0a] disabled:opacity-40" style={{ background: 'var(--color-cyan)' }}>
-                  {reopening ? 'Reopening…' : 'Reopen'}
-                </button>
+            {isClosed ? (
+              <div className="flex items-start gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
+                <Lock size={13} className="mt-0.5 shrink-0" />
+                <span className="flex-1">
+                  {detail.resolved_reason === 'auto' || !detail.resolver_name ? 'Closed automatically' : `Resolved by ${detail.resolver_name}`}
+                  {detail.resolved_at ? ` on ${formatDateTime(detail.resolved_at)}` : ''}. This transcript is final and can&apos;t be answered.
+                  If the client writes again, a new conversation starts in Conversations.
+                </span>
               </div>
+            ) : inAssistant ? (
+              <p className="text-xs text-white/45">The assistant answered this client; they didn&apos;t ask for the team, so there is nothing to reply to.</p>
             ) : ownedByOther ? (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60">
                 <Hand size={13} /> <span className="flex-1">{detail.assignee_name ?? 'A colleague'} is handling this conversation. Take it over to reply.</span>
@@ -458,22 +478,15 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
               </form>
             )}
             {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
-            {/* The buttons share the full width, as on the ticket panel (user 2026-11-25). */}
-            <div className="flex items-center gap-2 [&>*]:flex-1 [&>*]:justify-center">
-              {/* Simple hand-off (2026-11-22): the ticket carries the conversation, which closes. */}
-              {!detail.ticket_id && !inAssistant && (
-                <button type="button" onClick={() => setTicketOpen(true)} {...writeAccess(canEdit)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white/80 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40">
-                  <Ticket size={12} /> Turn into ticket
-                </button>
-              )}
-              {detail.status !== 'resolved' && !inAssistant && (
+            {/* Final: resolving moves it to Transcripts for good (2026-12-07). */}
+            {!isClosed && !inAssistant && (
+              <div className="flex items-center gap-2 [&>*]:flex-1 [&>*]:justify-center">
                 <button type="button" onClick={() => void resolve()} {...writeAccess(canEdit && !resolving)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-cyan)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-cyan)] hover:bg-[var(--color-cyan)]/10 disabled:cursor-not-allowed disabled:opacity-40">
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-cyan)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-cyan)] [@media(hover:hover)]:hover:bg-[var(--color-cyan)]/10 disabled:cursor-not-allowed disabled:opacity-40">
                   {resolving ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />} Mark resolved
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
       >
@@ -488,7 +501,9 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
               </span>
               <span>· Started {formatDateTime(detail.created_at)}</span>
               {detail.handed_over_at && <span>· Asked for the team {formatDateTime(detail.handed_over_at)}</span>}
-              {detail.ticket_reference && <span className="text-[#FF7A30]">· Continued as ticket {detail.ticket_reference}</span>}
+              {detail.follows_reference && (
+                <span className="inline-flex items-center gap-1 text-[#FF7A30]"><Link2 size={11} /> Follows {detail.follows_reference} (see Transcripts)</span>
+              )}
             </div>
             {viewers.length > 0 && (
               <p className="flex items-center gap-1.5 text-xs text-[#FFEA00]/80">
@@ -503,15 +518,6 @@ function ConversationPanel({ id, meId, meName, canEdit, onClose, onChanged, onDr
       </SidePanel>
 
       <PhotoSendDialog file={photo} onCancel={() => setPhoto(null)} onSend={(url, caption) => { setPhoto(null); void send(caption, url) }} />
-
-      {detail && (
-        <TicketFromConversation
-          open={ticketOpen}
-          detail={detail}
-          onClose={() => setTicketOpen(false)}
-          onDone={() => { setTicketOpen(false); if (id) void fetchDetail(id, true); onChanged() }}
-        />
-      )}
     </>
   )
 }
@@ -546,72 +552,5 @@ function Bubble({ m, authors, clientName }: { m: ChatMessage; authors: ChatDetai
         <MessagePhoto body={m.content} attachmentUrl={m.attachment_url} stamped={m.attachment_stamped} />
       </div>
     </div>
-  )
-}
-
-/** "Turn into ticket": topic + subject; the ticket carries the conversation and is emailed to the client. */
-function TicketFromConversation({ open, detail, onClose, onDone }: {
-  open: boolean; detail: ChatDetail; onClose: () => void; onDone: () => void
-}) {
-  const [category, setCategory] = useState<TicketCategory>('other')
-  const [subject,  setSubject]  = useState('')
-  const [tried,    setTried]    = useState(false)
-  const [busy,     setBusy]     = useState(false)
-  const [error,    setError]    = useState<string | null>(null)
-  const [seen,     setSeen]     = useState<string | null>(null)
-  // Fill the subject from the conversation each time it opens (adjust-state-on-prop pattern).
-  if (open && seen !== detail.conversation_id) {
-    setSeen(detail.conversation_id)
-    setSubject((detail.title || '').slice(0, 150)); setCategory('other'); setTried(false); setError(null)
-  }
-  if (!open && seen !== null) setSeen(null)
-  const subjectError = tried && subject.trim().length < 3 ? 'Add a short subject.' : undefined
-
-  async function confirm() {
-    setTried(true)
-    if (subject.trim().length < 3) return
-    setBusy(true)
-    setError(null)
-    try {
-      const t = await supportChatService.toTicket(detail.conversation_id, { category, subject: subject.trim() })
-      appToast.success(`Ticket ${t.reference} opened and emailed to the client; the conversation is closed.`, { action: 'support-chat-ticket', entityId: detail.conversation_id })
-      onDone()
-    } catch (e) {
-      setError(getApiErrorMessage(e, 'The ticket could not be opened.'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <ReusableModal
-      open={open}
-      title="Turn into a ticket?"
-      description="For something that needs a formal record. The ticket carries this whole conversation and is emailed to the client; replies continue by email. This conversation closes."
-      confirmLabel={busy ? 'Opening…' : 'Open ticket'}
-      cancelLabel="Cancel"
-      disableBackdropClose={busy}
-      onConfirm={() => { void confirm() }}
-      onCancel={() => { if (!busy) onClose() }}
-    >
-      <div className="mt-3 flex flex-col gap-3 text-left">
-        <label className="block">
-          <span className="text-xs font-semibold text-white/60">Topic</span>
-          <Dropdown value={category} onChange={(e) => setCategory(e.target.value as TicketCategory)}
-            className="mt-1 w-full rounded-lg border border-white/10 bg-[#111] px-2.5 py-2 text-sm text-white outline-none">
-            {(Object.keys(TICKET_CATEGORY_LABEL) as TicketCategory[]).map((c) => (
-              <option key={c} value={c}>{TICKET_CATEGORY_LABEL[c]}</option>
-            ))}
-          </Dropdown>
-        </label>
-        <label className="block">
-          <span className="text-xs font-semibold text-white/60">Subject</span>
-          <input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={150} aria-invalid={!!subjectError}
-            className={`mt-1 w-full rounded-lg border border-white/10 bg-[#111] px-2.5 py-2 text-sm text-white outline-none focus:border-[var(--color-cyan)]/50 ${errorBorder(subjectError)}`} />
-          <FieldError>{subjectError}</FieldError>
-        </label>
-        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
-      </div>
-    </ReusableModal>
   )
 }

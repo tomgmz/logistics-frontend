@@ -20,7 +20,7 @@ function useIsOverlayWidth(): boolean {
 }
 
 /**
- * The right-hand detail panel a table row opens (Reports, Tickets), framed like
+ * The right-hand detail panel a table row opens (Reports, Support), framed like
  * the Transaction History and Booking Management panels: beside the table from
  * lg up, over the page with a backdrop below that. Place it as the last child
  * of the page's flex row, next to the column that holds the table.

@@ -29,7 +29,7 @@ import { Tip } from '@/components/ui/tooltip'
  *     returns no drivers, so the driver list and composer stay hidden)
  *
  * Staff conversations show here read-only; to reach our team the client asks
- * the assistant / opens a ticket.
+ * the assistant and taps "Talk to our team".
  */
 
 type Thread =
