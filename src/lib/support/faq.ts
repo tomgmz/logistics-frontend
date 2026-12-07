@@ -135,6 +135,9 @@ export const FAQ: FaqEntry[] = [
       'While a booking is still waiting for approval you can change it yourself: open it in Transaction History ' +
       'and choose Edit Booking. You can change any detail (date, time, pick-up, drop-offs, cargo and documents); ' +
       'saving keeps the same booking number and its place in the approval queue. ' +
+      'You can also cancel it yourself while it waits for approval: choose Cancel Booking next to Edit Booking. ' +
+      'Picking a reason is optional. The booking is kept in Transaction History marked Cancelled, and our team ' +
+      'is told. ' +
       'Once a booking is approved it is final: it can no longer be changed or cancelled, because the vehicle and ' +
       'driver are planned around it. Check every detail before it is approved, and make a new booking if you need ' +
       'another delivery.',

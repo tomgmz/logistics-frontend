@@ -12,6 +12,8 @@ export function isRejectionByUs(b: BookingWithRelations): boolean {
   return String(b.status).toLowerCase() === 'cancelled'
     && b.ops_status !== 'assigned'
     && (b.gm_status === 'rejected' || !!b.cancelled_by)
+    // The client's own cancel before approval is not a rejection.
+    && !(b as { client_cancelled_at?: unknown }).client_cancelled_at
 }
 
 /** The new booking a rejected one was resubmitted as (id and reference), if any. */
@@ -40,7 +42,7 @@ export function isOpenRejection(b: BookingWithRelations): boolean {
 export const MAX_RESUBMISSIONS = 3
 
 /** How many times this booking was already corrected and resubmitted. */
-export function resubmissionsUsed(b: BookingWithRelations): number {
+export function resubmissionsUsed(b: object): number {
   return Number((b as { resubmission_count?: unknown }).resubmission_count ?? 0) || 0
 }
 

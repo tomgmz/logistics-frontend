@@ -9,7 +9,6 @@ import { Tip } from '@/components/ui/tooltip'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { hasOpenClientIssue } from './ProblemReportedBadge'
 import { isPartlyFailed, partlyFailedHint } from './PartlyFailedBadge'
-import { resubmissionsOf } from './ResubmittedBadge'
 import { delayOf } from './DelayedBadge'
 
 /**
@@ -17,8 +16,9 @@ import { delayOf } from './DelayedBadge'
  * user 2026-11-24).
  *
  * Main tags: Pending, Approved, Assigned, In Transit, Delivered, Completed,
- * Failed, and Rejected (a cancelled booking reads "Rejected", user
- * 2026-11-24). Everything else about the booking (resubmitted, delayed,
+ * Failed, Rejected (a cancelled booking reads "Rejected", user
+ * 2026-11-24), and Cancelled (the client cancelled it before approval, user
+ * 2026-12-07). Everything else about the booking (delayed,
  * problem reported, partly failed, paused…) is a sub-tag under the main tag.
  * In a table only the most important one is written out (plain coloured
  * text) and the rest are a boxed "+N" that opens the full list; in a booking
@@ -38,11 +38,24 @@ const MAIN_LABEL: Record<string, string> = {
   completed:  'Completed',
   failed:     'Failed',
   cancelled:  'Rejected',
+  // The client's own cancel before approval (status cancelled + client_cancelled_at).
+  client_cancelled: 'Cancelled',
   rejected:   'Rejected',
 }
 
 function norm(s: unknown): string {
   return String(s ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
+/**
+ * The status key a booking is shown under: its status, except that a booking
+ * the client cancelled before approval is 'client_cancelled' ("Cancelled"),
+ * not 'cancelled' ("Rejected", 8338 turned it down).
+ */
+export function bookingStatusKey(b: object): string {
+  const x = b as { status?: unknown; client_cancelled_at?: unknown }
+  const status = String(x.status ?? '')
+  return status.toLowerCase() === 'cancelled' && x.client_cancelled_at ? 'client_cancelled' : status
 }
 
 /** The main tag's wording for a booking status. */
@@ -171,11 +184,6 @@ export function subTagsOf(b: Record<string, unknown>, { staff = false }: { staff
       : { key: 'delayed', label: `Was Delayed · ${formatDuration(d.minutes ?? 0)}`, color: ORANGE,
           hint: "Reached the pickup point after the client's pick-up time" })
   }
-  const resub = resubmissionsOf(b)
-  if (resub > 0) {
-    tags.push({ key: 'resubmitted', label: 'Resubmitted', color: ORANGE,
-      hint: `Corrected and resubmitted by the client after a rejection${resub > 1 ? ` (${resub} times)` : ''}` })
-  }
   return tags
 }
 
@@ -282,7 +290,7 @@ export function SubTagLine({ tags, boxed = false, align = 'start' }: {
 /**
  * Main tag + sub-tag line, for any booking row or header. `extra` adds
  * sub-tags only the caller can work out (e.g. Booking Management's license
- * check); they go before Resubmitted, which always comes last.
+ * check); they go after the booking's own.
  */
 export default function BookingStatusTag({ booking, staff = false, extra = [], size = 'sm', align = 'start' }: {
   booking: Record<string, unknown>
@@ -292,12 +300,10 @@ export default function BookingStatusTag({ booking, staff = false, extra = [], s
   /** 'end' when the tag sits at the right edge of a card or header. */
   align?:  'start' | 'end'
 }) {
-  const own  = subTagsOf(booking, { staff })
-  const tail = own.filter((t) => t.key === 'resubmitted')
-  const tags = [...own.filter((t) => t.key !== 'resubmitted'), ...extra, ...tail]
+  const tags = [...subTagsOf(booking, { staff }), ...extra]
   return (
     <span className={`inline-flex max-w-full flex-col ${align === 'end' ? 'items-end' : 'items-start'}`}>
-      <MainStatusTag status={booking.status as string | undefined} size={size} />
+      <MainStatusTag status={bookingStatusKey(booking)} size={size} />
       {/* md = a booking panel header: every sub-tag boxed (Figma 2308:1452). */}
       <SubTagLine tags={tags} boxed={size === 'md'} align={align} />
     </span>

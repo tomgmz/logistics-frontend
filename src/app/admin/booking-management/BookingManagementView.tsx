@@ -77,8 +77,7 @@ import { BookingHistorySection } from '@/components/transactions/HistoryActiviti
 import DeliveryStopsCard from './DeliveryStopsCard'
 import UploadDocumentModal from '@/components/documents/UploadDocumentModal'
 import { formatPlateNumber, plateError } from '@/lib/validation/plate'
-import { resubmissionsOf } from '@/components/transactions/ResubmittedBadge'
-import { MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
+import { MAX_RESUBMISSIONS, resubmissionsUsed } from '@/lib/booking-resubmit'
 import ResubmissionChanges from '@/components/transactions/ResubmissionChanges'
 import BookingStatusTag, { mainStatusLabel } from '@/components/transactions/BookingStatusTag'
 import ReplaceCrewPanel from '@/components/transactions/ReplaceCrewPanel'
@@ -2217,7 +2216,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
         description={
           'This booking will be rejected and stays cancelled; the client is notified with your remarks. If they resubmit, it comes back as a new booking with only the parts you tick open to change.' +
           // The client's last chance was used: this rejection is final (no resubmit, no cancel).
-          (detail && resubmissionsOf(detail) >= MAX_RESUBMISSIONS
+          (detail && resubmissionsUsed(detail) >= MAX_RESUBMISSIONS
             ? ` It was already resubmitted ${MAX_RESUBMISSIONS} times, so this rejection is final: the client cannot resubmit it again and would have to make a new booking.`
             : '')
         }
@@ -2330,16 +2329,15 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
               leading={!forcedStatus && (
                 <TabsMinimal
                   label="Booking status"
-                  // Tags, not statuses: "Resubmitted" after Pending (or first,
-                  // when Pending is hidden) = corrected by the client after a
-                  // rejection, any status now; "Delayed" after In Transit =
-                  // not at the pickup point by the client's pick-up time now.
-                  items={(['all', ...(hidePending ? ['resubmitted'] : []), ...BOOKING_STATUSES.filter((s) => !hidePending || s !== 'pending')])
+                  // Tags, not statuses: "Delayed" after In Transit = not at the
+                  // pickup point by the client's pick-up time now.
+                  items={(['all', ...BOOKING_STATUSES.filter((s) => !hidePending || s !== 'pending')])
                     // "Partly Failed" after Completed: Delivered/Completed with a failed drop-off.
-                    .flatMap((key) => (key === 'in_transit' ? [key, 'delayed'] : key === 'pending' ? [key, 'resubmitted'] : key === 'completed' ? [key, 'partly_failed'] : [key]))
+                    // "Cancelled" after Rejected: the client cancelled it before approval.
+                    .flatMap((key) => (key === 'in_transit' ? [key, 'delayed'] : key === 'completed' ? [key, 'partly_failed'] : key === 'cancelled' ? [key, 'client_cancelled'] : [key]))
                     .map((key) => ({
                       id: key,
-                      label: `${key === 'all' ? (hidePending ? 'All (active)' : 'All') : (BOOKING_STATUSES as string[]).includes(key) ? mainStatusLabel(key) : fmtStatus(key)} (${key === 'all' ? statusCounts.all : statusCounts[key] ?? 0})`,
+                      label: `${key === 'all' ? (hidePending ? 'All (active)' : 'All') : (BOOKING_STATUSES as string[]).includes(key) || key === 'client_cancelled' ? mainStatusLabel(key) : fmtStatus(key)} (${key === 'all' ? statusCounts.all : statusCounts[key] ?? 0})`,
                     }))}
                   selectedKey={statusFilter}
                   onSelectionChange={(key) => { setStatusFilter(key); setPage(0) }}
@@ -2948,18 +2946,18 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
                         )}
                         {/* What the client changed when resubmitting after a rejection,
                             so the approver sees the old values (and files) next to the new. */}
-                        {resubmissionsOf(detail) > 0 && (
+                        {resubmissionsUsed(detail) > 0 && (
                           <CollapsibleSection key={`rev-${detail.booking_id}`} title="Changes after Rejection"
                             defaultOpen={showStageActions}>
                             <ResubmissionChanges key={`rev-${detail.booking_id}`} bookingId={detail.booking_id}
-                              resubmissionCount={resubmissionsOf(detail)} look="booking" />
+                              resubmissionCount={resubmissionsUsed(detail)} look="booking" />
                           </CollapsibleSection>
                         )}
                         {/* Figma "transaction_history/History" (2026-11-26): Approvals,
                             Transaction Activities, Transit Activities — the same cards as
                             Transaction History. Read when opened, not before. */}
                         <CollapsibleSection key={`hist-${detail.booking_id}`} title="History" lazy>
-                          <BookingHistorySection bookingId={detail.booking_id} resubmissionCount={resubmissionsOf(detail)} />
+                          <BookingHistorySection bookingId={detail.booking_id} resubmissionCount={resubmissionsUsed(detail)} />
                         </CollapsibleSection>
                       </div>
                     </PanelReadyGate>

@@ -37,6 +37,9 @@ export const BOOKING_STATUS_COLOR: Record<string, string> = {
   // label and icon (the palette has no seventh colour).
   failed:     PALETTE.red,
   cancelled:  PALETTE.red,
+  // The client cancelled it themselves before approval (2026-12-07): neutral
+  // grey, so it never reads as 8338's red "Rejected".
+  client_cancelled: NEUTRAL,
 }
 
 export function bookingStatusColor(status: string | null | undefined): string {

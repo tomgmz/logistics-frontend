@@ -34,8 +34,10 @@ const STATUS_LABEL: Record<string, string> = {
   completed:  'Completed',
   failed:     'Failed, nothing delivered',
   cancelled:  'Rejected',
+  // The client cancelled it before approval (2026-12-07); server key client_cancelled.
+  client_cancelled: 'Cancelled',
 }
-const STATUS_ORDER = ['pending', 'approved', 'assigned', 'in_transit', 'delivered', 'completed', 'failed', 'cancelled']
+const STATUS_ORDER = ['pending', 'approved', 'assigned', 'in_transit', 'delivered', 'completed', 'failed', 'cancelled', 'client_cancelled']
 
 const TONE = { cyan: '#4df9ed', amber: '#ffea00', red: '#f62626', green: '#3af626', muted: '#818181' } as const
 

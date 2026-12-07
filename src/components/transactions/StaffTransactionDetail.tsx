@@ -247,7 +247,10 @@ function BookingTimeline({ booking, record }: { booking: Booking; record: Record
   type Step = { label: string; at: string | null | undefined; done: boolean; red?: boolean; suffix?: string | null }
   const placed: Step = { label: 'Booking Placed', at: booking.created_at as string, done: true }
   let steps: Step[]
-  if (status === 'cancelled') {
+  if (status === 'cancelled' && booking.client_cancelled_at) {
+    // The client cancelled it themselves before approval (2026-12-07).
+    steps = [placed, { label: 'Cancelled by the client', done: true, at: booking.client_cancelled_at as string }]
+  } else if (status === 'cancelled') {
     steps = [placed, {
       label: 'Booking Rejected', done: true, red: true,
       at: (booking.cancelled_at as string | null) ?? (booking.gm_reviewed_at as string | null),

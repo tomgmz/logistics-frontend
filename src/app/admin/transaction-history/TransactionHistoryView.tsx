@@ -63,8 +63,6 @@ const ERROR  = '#f62626'
 const TABS: { key: string; label: string }[] = [
   { key: 'all',        label: 'All' },
   { key: 'pending',    label: 'Pending' },
-  // Not a status: corrected and resubmitted by the client at least once (any status now).
-  { key: 'resubmitted', label: 'Resubmitted' },
   { key: 'approved',   label: 'Approved' },
   { key: 'assigned',   label: 'Assigned' },
   { key: 'in_transit', label: 'In Transit' },
@@ -78,6 +76,8 @@ const TABS: { key: string; label: string }[] = [
   { key: 'failed',     label: 'Failed' },
   // Stored as cancelled; shown as Rejected (user 2026-11-24).
   { key: 'cancelled',  label: 'Rejected' },
+  // Stored as cancelled too, but the client cancelled it before approval (2026-12-07).
+  { key: 'client_cancelled', label: 'Cancelled' },
 ]
 
 const DATE_BASES: { key: DateBasis; label: string }[] = [

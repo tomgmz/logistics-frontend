@@ -1,5 +1,6 @@
 'use client'
 
+import { bookingStatusKey } from '@/components/transactions/BookingStatusTag'
 import { useState } from 'react'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
 import { NativeDropdown, useDesktopPicker } from '@/components/ui/Dropdown'
@@ -21,6 +22,8 @@ export const BOOKING_STATUS_FILTERS = [
   { value: 'completed',  label: 'Completed' },
   { value: 'failed',     label: 'Failed' },
   { value: 'cancelled',  label: 'Rejected' },
+  // The client cancelled it before approval (2026-12-07).
+  { value: 'client_cancelled', label: 'Cancelled' },
 ] as const
 
 export type StatusFilter = (typeof BOOKING_STATUS_FILTERS)[number]['value']
@@ -28,7 +31,7 @@ export type StatusFilter = (typeof BOOKING_STATUS_FILTERS)[number]['value']
 export function filterByStatus(bookings: BookingWithRelations[], filter: StatusFilter) {
   const norm = (s: unknown) => String(s ?? '').toLowerCase()
   if (filter === 'all') return bookings.filter((b) => norm(b.status) !== 'cancelled')
-  return bookings.filter((b) => norm(b.status) === filter)
+  return bookings.filter((b) => bookingStatusKey(b) === filter)
 }
 
 export function statusFilterLabel(filter: StatusFilter) {

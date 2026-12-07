@@ -217,6 +217,15 @@ export const bookingService = {
     return post<BookingWithRelations>(`/booking/${bookingId}/close`)
   },
 
+  /** The client cancels their own booking while it still waits for approval. */
+  cancelPendingBooking: async (
+    bookingId: string,
+    body: { reason: string | null; note: string | null },
+  ): Promise<BookingWithRelations> => {
+    await initCsrf()
+    return post<BookingWithRelations>(`/booking/${bookingId}/cancel`, body)
+  },
+
   updateBooking: (bookingId: string, payload: UpdateBookingPayload) =>
     patch<unknown>(`/booking/${bookingId}`, payload),
 

@@ -214,7 +214,9 @@ export function useRecordLock({
     if (!active) return
     return subscribeLockEvents(type, (changedId) => {
       if (changedId !== id) return
-      if (statusRef.current === 'locked') void tryAcquire()
+      // 'mine' too: a client's own write (resubmit, edit) passes our lock, and
+      // the heartbeat would only notice it up to 20s later.
+      if (statusRef.current === 'locked' || statusRef.current === 'mine') void tryAcquire()
     })
   }, [active, type, id, tryAcquire])
 

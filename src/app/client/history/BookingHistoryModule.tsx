@@ -25,13 +25,13 @@ import type {
 } from '@/lib/types/booking-relations'
 import { type BookingStatus } from '@/app/types/maps/routemap.types'
 import { bookingRef } from '@/lib/booking'
+import { resubmissionsUsed } from '@/lib/booking-resubmit'
 
 import TransactionDetail from '@/components/transactions/TransactionDetail'
 import RejectionPanel from '@/components/transactions/RejectionPanel'
 import PendingEditPanel from '@/components/transactions/PendingEditPanel'
 import CompletionPanel from '@/components/transactions/CompletionPanel'
 import BookingDocuments from '@/components/transactions/BookingDocuments'
-import { resubmissionsOf } from '@/components/transactions/ResubmittedBadge'
 import BookingStatusTag from '@/components/transactions/BookingStatusTag'
 import ResubmissionChanges from '@/components/transactions/ResubmissionChanges'
 import {
@@ -57,7 +57,11 @@ function HistoryIcon({ name, size, className = '' }: { name: string; size: numbe
 // Twelve cards a page: whole rows in the 1-, 2- and 3-column layouts.
 const PAGE_SIZE = 12
 
-const TABS: { key: BookingStatus | 'all'; label: string }[] = [
+// CLIENT_CANCELLED: the client cancelled it before approval ("Cancelled"),
+// apart from 8338's rejections (server status=client_cancelled).
+type TabKey = BookingStatus | 'all' | 'CLIENT_CANCELLED'
+
+const TABS: { key: TabKey; label: string }[] = [
   { key: 'all',        label: 'All' },
   { key: 'PENDING',    label: 'Pending' },
   { key: 'APPROVED',   label: 'Approved' },
@@ -68,6 +72,7 @@ const TABS: { key: BookingStatus | 'all'; label: string }[] = [
   { key: 'FAILED',     label: 'Failed' },
   // Stored as cancelled; shown as Rejected, as on the status tag (user 2026-11-24).
   { key: 'CANCELLED',  label: 'Rejected' },
+  { key: 'CLIENT_CANCELLED', label: 'Cancelled' },
 ]
 
 const fadeUp: Variants = {
@@ -188,7 +193,7 @@ export default function BookingHistoryModule() {
   const [view,        setView]        = useState<View>('list')
   const [selected,    setSelected]    = useState<BookingWithRelations | null>(null)
   const [search,      setSearch]      = useState('')
-  const [activeTab,   setActiveTab]   = useState<BookingStatus | 'all'>('all')
+  const [activeTab,   setActiveTab]   = useState<TabKey>('all')
   const [dateFrom,    setDateFrom]    = useState('')
   const [dateTo,      setDateTo]      = useState('')
   const debouncedSearch = useDebouncedValue(search.trim())
@@ -450,11 +455,14 @@ export default function BookingHistoryModule() {
                 setSelected(next)
                 setBookings((prev) => prev.map((b) => (b.booking_id === next.booking_id ? next : b)))
               }} />
-              {/* Still waiting for the General Manager: the client can change it. */}
-              <PendingEditPanel booking={selected} />
+              {/* Still waiting for the General Manager: the client can change or cancel it. */}
+              <PendingEditPanel booking={selected} onUpdated={(next) => {
+                setSelected(next)
+                setBookings((prev) => prev.map((b) => (b.booking_id === next.booking_id ? next : b)))
+              }} />
               <TransactionDetail booking={selected} showDocuments={false} />
               <ResubmissionChanges key={`rev-${selected.booking_id as string}`} bookingId={selected.booking_id as string}
-                resubmissionCount={resubmissionsOf(selected)} />
+                resubmissionCount={resubmissionsUsed(selected)} />
               <StopTimesPanel key={`times-${selected.booking_id as string}`} bookingId={selected.booking_id as string} />
               <BookingDocuments key={selected.booking_id as string} bookingId={selected.booking_id as string} />
             </div>
