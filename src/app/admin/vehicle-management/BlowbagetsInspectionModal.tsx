@@ -1,14 +1,18 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Check, ClipboardCheck, Lock, X } from 'lucide-react'
+import { Camera, Check, ClipboardCheck, Loader2, Lock, X } from 'lucide-react'
 
 import { BLOWBAGETS_ITEMS, VEHICLE_BLOWBAGETS_ITEMS, toBlowbagetsItems } from '@/lib/blowbagets'
 import {
   adminFetchTruckInspections,
   adminRecordTruckInspection,
+  adminUploadInspectionPhoto,
 } from '@/lib/services/admin/trucks.service'
+import type { BlowbagetsKey } from '@/lib/services/client/booking.service'
+import { FileViewButton, ProtectedImg } from '@/components/ui/FileViewer'
+import { FieldError, errorBorder } from '@/components/ui/FieldError'
 import type { Truck, TruckInspection } from '@/app/types/truck.types'
 import { appToast } from '@/lib/toast'
 import { getApiErrorMessage } from '@/lib/api-error'
@@ -31,6 +35,11 @@ import { useResolveHeldReports } from './ResolveHeldReports'
  * answers it at Start Navigation and the vehicle passes on the other nine
  * (user 2026-11-28).
  *
+ * Every vehicle item needs its own proof photo, pass or fail (user 2026-12-07).
+ * Each photo uploads as soon as it is taken and the server burns the time,
+ * plate, item and inspector into it; the server also refuses a photo taken for
+ * another vehicle or the same picture used for two items.
+ *
  * The odometer is not taken here. It has its own Update Odometer action, so a
  * re-check (for example before a paused multi-trip run resumes) needs no reading.
  */
@@ -38,6 +47,16 @@ import { useResolveHeldReports } from './ResolveHeldReports'
 function fmtWhen(iso: string): string {
   const d = new Date(iso)
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-PH', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+/** Matches the API's upload limit (uploadSingle, 5 MB). */
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024
+const PHOTO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+
+interface ItemPhoto {
+  url:        string | null
+  uploading?: boolean
+  error?:     string | null
 }
 
 function inspectorName(row: TruckInspection): string | null {
@@ -60,6 +79,11 @@ export default function BlowbagetsInspectionModal({
   // Recording decides whether operations can assign the vehicle, so it is
   // confirmed like every other decision on this screen.
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [photos,  setPhotos]  = useState<Partial<Record<BlowbagetsKey, ItemPhoto>>>({})
+  // The "Add a photo" checks show only after Record was pressed once.
+  const [showPhotoErrors, setShowPhotoErrors] = useState(false)
+  const fileRef   = useRef<HTMLInputElement>(null)
+  const pickFor   = useRef<BlowbagetsKey | null>(null)
   const [history, setHistory] = useState<TruckInspection[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
 
@@ -70,12 +94,16 @@ export default function BlowbagetsInspectionModal({
   const doneCount = VEHICLE_BLOWBAGETS_ITEMS.filter((it) => checked[it.key]).length
   const total     = VEHICLE_BLOWBAGETS_ITEMS.length
   const willPass  = doneCount === total
+  const photoCount = VEHICLE_BLOWBAGETS_ITEMS.filter((it) => photos[it.key]?.url).length
+  const uploading  = VEHICLE_BLOWBAGETS_ITEMS.some((it) => photos[it.key]?.uploading)
 
   // Each time a different vehicle is opened, start from a blank checklist — a
   // carried-over tick would be a fault recorded as passed.
   useEffect(() => {
     setChecked({})
     setNotes('')
+    setPhotos({})
+    setShowPhotoErrors(false)
     setConfirmOpen(false)
     if (!truck) return
 
@@ -96,8 +124,9 @@ export default function BlowbagetsInspectionModal({
     setBusy(true)
     try {
       const inspection = await adminRecordTruckInspection(truck.truck_id, {
-        items: toBlowbagetsItems(checked),
-        notes: notes.trim() || null,
+        items:  toBlowbagetsItems(checked),
+        notes:  notes.trim() || null,
+        photos: VEHICLE_BLOWBAGETS_ITEMS.map((it) => ({ item: it.key, url: photos[it.key]?.url ?? '' })),
       })
       setHistory((prev) => [inspection, ...prev])
       setConfirmOpen(false)
@@ -122,11 +151,44 @@ export default function BlowbagetsInspectionModal({
   }
 
   function review() {
+    // Every item needs its photo before anything is recorded; the check shows
+    // under each item that is missing one.
+    if (uploading || photoCount < total) { setShowPhotoErrors(true); return }
     setConfirmOpen(true)
   }
 
-  // Closing with ticks or notes asks first (user 2026-11-27).
-  const guard = useFormGuard(doneCount > 0 || !!notes.trim())
+  function takePhoto(key: BlowbagetsKey) {
+    pickFor.current = key
+    fileRef.current?.click()
+  }
+
+  async function onPhotoPicked(file: File | undefined) {
+    const key = pickFor.current
+    pickFor.current = null
+    if (!file || !key || !truck) return
+    if (!PHOTO_TYPES.includes(file.type)) {
+      setPhotos((prev) => ({ ...prev, [key]: { url: prev[key]?.url ?? null, error: 'PNG, JPG or WEBP only.' } }))
+      return
+    }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setPhotos((prev) => ({ ...prev, [key]: { url: prev[key]?.url ?? null, error: 'Photo must be 5 MB or smaller.' } }))
+      return
+    }
+    const truckId = truck.truck_id
+    setPhotos((prev) => ({ ...prev, [key]: { url: prev[key]?.url ?? null, uploading: true } }))
+    try {
+      const url = await adminUploadInspectionPhoto(truckId, key, file)
+      setPhotos((prev) => ({ ...prev, [key]: { url } }))
+    } catch (e) {
+      setPhotos((prev) => ({
+        ...prev,
+        [key]: { url: prev[key]?.url ?? null, error: getApiErrorMessage(e, 'The photo did not upload. Try again.') },
+      }))
+    }
+  }
+
+  // Closing with ticks, notes or photos asks first (user 2026-11-27).
+  const guard = useFormGuard(doneCount > 0 || !!notes.trim() || Object.keys(photos).length > 0)
   const requestClose = () => { if (!busy) guard.requestClose(onClose) }
 
   return (
@@ -138,7 +200,7 @@ export default function BlowbagetsInspectionModal({
       title={willPass ? 'Approve vehicle?' : 'Record failed inspection?'}
       description={truck
         ? willPass
-          ? `All ${total} vehicle items passed. ${truck.plate_number} will be cleared for the Operations Manager to assign. The driver confirms Self when starting navigation.`
+          ? `All ${total} vehicle items passed, each with its photo. ${truck.plate_number} will be cleared for the Operations Manager to assign. The driver confirms Self when starting navigation.`
           : `${total - doneCount} of ${total} items were left unticked. ${truck.plate_number} will be recorded as failed, taken out of service, and blocked from assignment until it passes a re-check.`
         : undefined}
       confirmLabel={busy ? 'Recording…' : willPass ? 'Approve' : 'Record fail'}
@@ -194,9 +256,9 @@ export default function BlowbagetsInspectionModal({
               <RecordLockBanner lock={lock} noun="vehicle" />
               <div className="flex items-center justify-between">
                 <p className="text-[11px] text-white/45 leading-snug pr-3">
-                  Tick every item you physically inspected and found sound. Anything left unticked
-                  records a fault and blocks the vehicle from being assigned. Self is the driver&apos;s,
-                  confirmed in the app when they start navigation.
+                  Tick every item you physically inspected and found sound, and take a photo of each one,
+                  pass or fail. Anything left unticked records a fault and blocks the vehicle from being
+                  assigned. Self is the driver&apos;s, confirmed in the app when they start navigation.
                 </p>
                 <span
                   className="shrink-0 text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-md border"
@@ -209,6 +271,15 @@ export default function BlowbagetsInspectionModal({
                   {doneCount}/{total}
                 </span>
               </div>
+
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => { void onPhotoPicked(e.target.files?.[0]); e.target.value = '' }}
+              />
 
               <ul className="space-y-1.5">
                 {BLOWBAGETS_ITEMS.map((it) => {
@@ -231,14 +302,17 @@ export default function BlowbagetsInspectionModal({
                       </div>
                     </li>
                   )
+                  const photo      = photos[it.key]
+                  const photoError = photo?.error ?? (showPhotoErrors && !photo?.url && !photo?.uploading ? 'Add a photo of this item.' : null)
                   return (
                     <li key={it.key}>
+                      <div className="flex items-stretch gap-1.5">
                       <button
                         type="button"
                         disabled={busy || lock.readOnly}
                         onClick={() => setChecked((prev) => ({ ...prev, [it.key]: !prev[it.key] }))}
                         aria-pressed={on}
-                        className="w-full flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left
+                        className="flex-1 min-w-0 flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left
                                    transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         style={
                           on
@@ -269,6 +343,29 @@ export default function BlowbagetsInspectionModal({
                           <span className="text-[10px] text-white/35 truncate">{it.hint}</span>
                         </span>
                       </button>
+                      {/* The item's proof photo: tap to take it, tap the picture to retake. */}
+                      <button
+                        type="button"
+                        disabled={busy || lock.readOnly || !!photo?.uploading}
+                        onClick={() => takePhoto(it.key)}
+                        aria-label={photo?.url ? `Retake the ${it.label} photo` : `Take a photo of ${it.label}`}
+                        className={`shrink-0 w-12 rounded-lg border border-dashed border-white/20 overflow-hidden
+                                    flex flex-col items-center justify-center gap-0.5 text-white/60
+                                    disabled:opacity-40 disabled:cursor-not-allowed ${errorBorder(photoError)}`}
+                      >
+                        {photo?.uploading ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : photo?.url ? (
+                          <ProtectedImg src={photo.url} alt={`${it.label} photo`} className="w-full h-full object-cover" />
+                        ) : (
+                          <>
+                            <Camera size={15} />
+                            <span className="text-[9px] font-semibold">Photo</span>
+                          </>
+                        )}
+                      </button>
+                      </div>
+                      <FieldError>{photoError}</FieldError>
                     </li>
                   )
                 })}
@@ -331,6 +428,24 @@ export default function BlowbagetsInspectionModal({
                             </p>
                           )}
                           {row.notes && <p className="text-[11px] text-white/55 mt-1 leading-snug">{row.notes}</p>}
+                          {!!row.photos?.length && (
+                            <div className="flex flex-wrap gap-1 mt-1.5">
+                              {row.photos.map((ph) => {
+                                const label = VEHICLE_BLOWBAGETS_ITEMS.find((it) => it.key === ph.item)?.label ?? ph.item
+                                return (
+                                  <FileViewButton
+                                    key={ph.item}
+                                    url={ph.url}
+                                    name={`${truck.plate_number} ${label}`}
+                                    ariaLabel={`View the ${label} photo`}
+                                    className="block w-9 h-9 rounded-md overflow-hidden border border-white/10"
+                                  >
+                                    <ProtectedImg src={ph.url} alt={label} className="w-full h-full object-cover" />
+                                  </FileViewButton>
+                                )
+                              })}
+                            </div>
+                          )}
                           {who && <p className="text-[10px] text-white/30 mt-1">by {who}</p>}
                         </li>
                       )
@@ -352,7 +467,7 @@ export default function BlowbagetsInspectionModal({
               </button>
               <button
                 type="button"
-                disabled={busy || lock.readOnly}
+                disabled={busy || lock.readOnly || uploading}
                 onClick={review}
                 className="flex-1 py-2 rounded-lg text-sm font-bold transition-colors disabled:opacity-40"
                 style={
@@ -361,7 +476,7 @@ export default function BlowbagetsInspectionModal({
                     : { background: 'rgba(246,38,38,0.10)', border: '1px solid rgba(246,38,38,0.30)', color: '#f62626' }
                 }
               >
-                {busy ? 'Recording…' : willPass ? 'Record pass' : `Record fail (${total - doneCount})`}
+                {busy ? 'Recording…' : uploading ? 'Uploading photo…' : willPass ? 'Record pass' : `Record fail (${total - doneCount})`}
               </button>
             </div>
           </motion.div>

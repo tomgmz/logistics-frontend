@@ -1,6 +1,6 @@
 import authApi, { initCsrf } from '../../api/auth.api'
 import type { HeldReport, Truck, TruckInspection, CreateTruckInput, UpdateTruckInput, CreateTruckModelInput,UpdateTruckModelInput, MaintenanceTruck, OdometerReading, TruckService } from '@/app/types/truck.types'
-import type { BlowbagetsItems } from '@/lib/services/client/booking.service'
+import type { BlowbagetsItems, BlowbagetsKey } from '@/lib/services/client/booking.service'
 import type { PagedResponse, PageRequest } from '@/lib/hooks/useServerTable'
 import type { TruckModel } from '@/app/types/truck-model'
 
@@ -108,11 +108,30 @@ export async function adminFetchTruckInspections(truckId: string): Promise<Truck
 
 export async function adminRecordTruckInspection(
   truckId: string,
-  body: { items: BlowbagetsItems; notes?: string | null },
+  body: { items: BlowbagetsItems; notes?: string | null; photos: { item: BlowbagetsKey; url: string }[] },
 ): Promise<TruckInspection & { reports_to_resolve?: HeldReport[] }> {
   await initCsrf()
   const { data } = await authApi.post<{ data: TruckInspection & { reports_to_resolve?: HeldReport[] } }>(`${ADMIN}/trucks/${truckId}/inspections`, body)
   return data.data
+}
+
+/** One BLOWBAGETS item's proof photo; the server stamps it and returns its link. */
+export async function adminUploadInspectionPhoto(truckId: string, item: BlowbagetsKey, file: File): Promise<string> {
+  await initCsrf()
+  const formData = new FormData()
+  formData.append('item', item)
+  formData.append('image', file)
+  const { data } = await authApi.post<{ data: { url: string } }>(
+    `${ADMIN}/trucks/${truckId}/inspection-photo`,
+    formData,
+    {
+      transformRequest: (data, headers) => {
+        delete headers['Content-Type']
+        return data
+      },
+    },
+  )
+  return data.data.url
 }
 
 export async function adminFetchTruckModels(): Promise<TruckModel[]> {

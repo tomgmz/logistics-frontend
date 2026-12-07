@@ -1,5 +1,5 @@
 import { TruckModel } from "./truck-model"
-import type { BlowbagetsItems } from "@/lib/services/client/booking.service"
+import type { BlowbagetsItems, BlowbagetsKey } from "@/lib/services/client/booking.service"
 import type { DriverReport } from "./driver-report.types"
 import { registrationExpiredBy, type RegistrationStatus } from "@/lib/registration-expiry"
 
@@ -14,6 +14,8 @@ export interface TruckInspection {
   items:         BlowbagetsItems
   passed:        boolean
   notes:         string | null
+  /** One stamped proof photo per vehicle item (sealed links); null before 2026-12-08. */
+  photos?:       { item: BlowbagetsKey; url: string }[] | null
   inspected_by:  string | null
   inspected_at:  string
   created_at:    string
