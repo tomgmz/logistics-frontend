@@ -7,14 +7,15 @@ import { Check, XCircle } from 'lucide-react'
 import StepBookingDetails from './BookingDetails'
 import StepReview from './ReviewBooking'
 import { useBookingStore } from '@/lib/store/booking.store'
-import { setStep, resetBooking, loadResubmitDraft } from '@/lib/store/booking.store'
+import { setStep, resetBooking, loadResubmitDraft, isBookingDraftDirty } from '@/lib/store/booking.store'
 import { bookingService } from '@/lib/services/client/booking.service'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import { bookingToResubmitDraft, isAwaitingResubmit, isEditablePending, isFinalRejection, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
-import { loadDraftFiles, saveDraftFiles } from '@/lib/store/booking-draft'
+import { loadDraftFiles, saveDraftFiles, forgetBookingDraftNow } from '@/lib/store/booking-draft'
 import { useResolvedBookingKey } from '@/lib/booking-url'
+import ReusableModal from '@/components/layout/ReusableModal'
 import './BookingDetails.css'
 
 const STEPS = [
@@ -161,6 +162,89 @@ export default function BookingWizard() {
     setWizardKey(k => k + 1)
   }, [])
 
+  // ── Leaving or reloading with details entered: Discard or Stay (2026-12-07)
+  const dirty = useBookingStore((s) => isBookingDraftDirty(s, pendingFiles.length))
+  const ready = rehydrated && filesRestored
+  // Where the client was going when asked: another page, or a reload.
+  const [pending, setPending] = useState<null | { kind: 'leave'; to: string } | { kind: 'reload' }>(null)
+  // Set once the client has answered, so the browser's own prompt below
+  // doesn't ask a second time on the way out.
+  const answered = useRef(false)
+
+  // Leaving the module through any link (sidebar, header, notification):
+  // ask Discard / Stay first (user 2026-12-07: the same two choices
+  // everywhere: lose the details or stay).
+  useEffect(() => {
+    if (!ready || !dirty) return
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!a || a.hasAttribute('download') || (a.target && a.target !== '_self')) return
+      let url: URL
+      try { url = new URL(a.href, window.location.href) } catch { return }
+      if (url.origin !== window.location.origin) return
+      if (url.pathname === '/client/booking' || url.pathname.startsWith('/client/booking/')) return
+      e.preventDefault()
+      e.stopPropagation()
+      setPending({ kind: 'leave', to: url.pathname + url.search + url.hash })
+    }
+    // Capture on the document runs before React's own listener, so the
+    // Next.js Link never starts the navigation.
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [ready, dirty])
+
+  // Reloading with the keyboard (F5, Ctrl+R, Cmd+R, with or without Shift):
+  // stopped before it happens and asked the same way.
+  useEffect(() => {
+    if (!ready || !dirty) return
+    const onKey = (e: KeyboardEvent) => {
+      const reloadKey = e.key === 'F5' || ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'r')
+      if (!reloadKey) return
+      e.preventDefault()
+      setPending({ kind: 'reload' })
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [ready, dirty])
+
+  // The browser's reload button, closing the tab or typing another address:
+  // a page may not show its own pop-up while it unloads, only the browser's
+  // "Reload site? / Leave site?" box (what Gmail and Google Docs use), whose
+  // Cancel is our Stay. Going ahead loses the details, as Discard does:
+  // pagehide fires only once the page really goes, never on Cancel.
+  useEffect(() => {
+    if (!ready || !dirty) return
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (answered.current) return
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    const onHide = () => forgetBookingDraftNow()
+    window.addEventListener('beforeunload', onUnload)
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      window.removeEventListener('beforeunload', onUnload)
+      window.removeEventListener('pagehide', onHide)
+    }
+  }, [ready, dirty])
+
+  const discard = async () => {
+    const to = pending
+    setPending(null)
+    if (!to) return
+    setPendingFiles([])
+    resetBooking()
+    // Wait for the files to be gone, or the reload brings them back.
+    await saveDraftFiles([])
+    if (to.kind === 'leave') {
+      router.push(to.to)
+    } else {
+      answered.current = true
+      window.location.reload()
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
 
@@ -288,6 +372,18 @@ export default function BookingWizard() {
           </motion.div>
         </AnimatePresence>}
       </div>
+
+      <ReusableModal
+        open={!!pending && dirty}
+        title={pending?.kind === 'reload'
+          ? 'Reload the booking form?'
+          : resubmit ? 'Leave this booking?' : 'Leave the booking form?'}
+        description="You have not submitted this booking yet. If you continue, the details you entered will be lost."
+        confirmLabel="Discard"
+        cancelLabel="Stay"
+        onConfirm={() => { void discard() }}
+        onCancel={() => setPending(null)}
+      />
     </div>
   )
 }

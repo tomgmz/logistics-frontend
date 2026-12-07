@@ -302,6 +302,19 @@ export function loadResubmitDraft(dr: ResubmitDraft) {
 export function removeExistingDocument(url: string) {
   update((d) => { if (d.resubmit) d.resubmit.existingDocuments = d.resubmit.existingDocuments.filter((u) => u !== url) })
 }
+/**
+ * Whether the form holds anything the client would lose: for a new booking,
+ * anything that differs from the blank form; for a correction or edit,
+ * anything that differs from the booking as loaded. Attached files count too.
+ */
+export function isBookingDraftDirty(s: BookingState, fileCount: number): boolean {
+  if (fileCount > 0) return true
+  const current = draftFingerprint({ ...s, existingDocuments: s.resubmit?.existingDocuments ?? [] })
+  if (s.resubmit) return current !== s.resubmit.baseline
+  const blank = { ...initialState, sections: [{ dropoffIndex: 0, groups: [makeDefaultGroup()] }] }
+  return current !== draftFingerprint({ ...blank, existingDocuments: [] })
+}
+
 export function resetBooking() {
   useBookingStore.setState((s) => ({
     ...initialState,

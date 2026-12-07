@@ -115,3 +115,14 @@ export function clearBookingDraft(): void {
   try { session()?.removeItem(`persist:${BOOKING_PERSIST_KEY}`) } catch { /* ignore */ }
   void saveDraftFiles([])
 }
+
+/**
+ * Drops this tab's draft while the page is going away (pagehide), where an
+ * IndexedDB write may not finish. Only synchronous calls: the form's copy is
+ * removed, and so is this tab's id, so the next load gets a fresh id and no
+ * longer finds the old files (they are swept by saveDraftFiles after a day).
+ */
+export function forgetBookingDraftNow(): void {
+  try { session()?.removeItem(`${BOOKING_PERSIST_KEY}-form`) } catch { /* ignore */ }
+  try { session()?.removeItem(TAB_KEY) } catch { /* ignore */ }
+}
