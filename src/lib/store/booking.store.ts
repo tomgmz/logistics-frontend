@@ -4,6 +4,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware'
 import { produce } from 'immer'
 import { draftFingerprint, type ResubmitDraft } from '@/lib/booking-resubmit'
+import type { RejectionField } from '@/lib/booking-rejection-fields'
 import { BOOKING_PERSIST_KEY } from './booking-draft'
 
 /**
@@ -82,6 +83,15 @@ export interface ResubmitContext {
   bookingId:         string
   reference:         string | null
   rejectionReason:   string | null
+  /** What the rejection marked wrong; null/missing = all (older rejection, older draft) or an edit. */
+  rejectionFields?:  RejectionField[] | null
+  /**
+   * The parts the client may change in a resubmission; everything else is
+   * locked on the form (and copied by the server). null/missing = all.
+   */
+  editable?:         RejectionField[] | null
+  /** Date and time are open only because the old ones can no longer be booked. */
+  scheduleReopened?: boolean
   existingDocuments: string[]
   /**
    * The details as loaded, fingerprinted. Next stays disabled while the form
@@ -284,6 +294,9 @@ export function loadResubmitDraft(dr: ResubmitDraft) {
       bookingId:         dr.bookingId,
       reference:         dr.reference,
       rejectionReason:   dr.rejectionReason,
+      rejectionFields:   dr.rejectionFields,
+      editable:          dr.editable,
+      scheduleReopened:  dr.scheduleReopened,
       existingDocuments: dr.existingDocuments,
       baseline:          draftFingerprint({ ...dr, mode: 'loose' }),
     },

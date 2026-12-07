@@ -113,13 +113,17 @@ export const FAQ: FaqEntry[] = [
     id: 'rejected',
     question: 'My booking was rejected. What now?',
     answer:
-      'The notification and the booking in Transaction History show the reason it was turned down. Open it and ' +
-      'choose Edit & Resubmit: fix what the reason mentions (often the date, cargo details or an address) and ' +
-      'resubmit; it goes back for approval with the same booking number. A booking can be resubmitted at most 3 ' +
-      'times; if it is rejected again after the third resubmission, that rejection is final (no Edit & ' +
-      'Resubmit or Cancel Booking), so make a new booking if you still need the delivery. Or choose Cancel ' +
-      'Booking. If the reason ' +
-      'is unclear, tap "Talk to our team" in the help assistant and we will explain.',
+      'The notification and the booking in Transaction History show the reason it was turned down and which ' +
+      'details need correcting (for example Pickup date, Drop-off locations, Cargo or Documents). The rejected ' +
+      'booking stays cancelled. Open it and choose Edit & Resubmit: the form opens filled in with the booking, ' +
+      'and only the details marked "Correct this" can be changed; everything else is locked and copied as it ' +
+      'is. If the original pickup date and time can no longer be booked, you can change those too. Resubmitting ' +
+      'sends it for approval as a new booking with a new booking number. To add or remove a drop-off, both ' +
+      'Drop-off locations and Cargo must have been marked. A booking can be resubmitted at most 3 times; if it ' +
+      'is rejected again after the third resubmission, that rejection is final (no Edit & Resubmit or Cancel ' +
+      'Booking), so make a new booking if you still need the delivery. Or choose Cancel Booking. If the reason ' +
+      'is unclear, or you think a locked detail is also wrong, tap "Talk to our team" in the help assistant ' +
+      'and we will explain.',
     keywords: ['rejected', 'reject', 'declined', 'denied', 'cancelled by', 'why rejected', 'reason'],
     link: { href: '/client/history', label: 'Open Transaction History' },
     category: 'booking',

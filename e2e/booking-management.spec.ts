@@ -153,7 +153,7 @@ test('GM-005 two reviewers on one booking: the second decision is refused', asyn
   })
   const admin = await session(ADMIN)
   const r = await admin.tryCall('PATCH', `booking/${pendingA.booking_id}/status`, {
-    status: 'cancelled', rejection_reason: 'Rejected from a screen opened before the approval.', expected_version: opened.review_version,
+    status: 'cancelled', rejection_reason: 'Rejected from a screen opened before the approval.', rejection_fields: ['cargo'], expected_version: opened.review_version,
   })
   expect(r.status).toBe(409)
   expect(r.body.message).toBe('This booking was already approved or rejected by someone else. Showing it as it is now.')
@@ -164,7 +164,7 @@ test('GM-002 the General Manager rejects a booking with remarks', async () => {
   const b = await newPendingBooking()
   const gm = await session(GM)
   await gm.patch(`booking/${b.booking_id}/gm-review`, {
-    gm_status: 'rejected', rejection_reason: 'The delivery receipt is not signed (automated test).', expected_version: b.review_version,
+    gm_status: 'rejected', rejection_reason: 'The delivery receipt is not signed (automated test).', rejection_fields: ['documents'], expected_version: b.review_version,
   })
   // Rejected reads as cancelled with the General Manager's remarks; the client can edit and resubmit.
   const after = await booking(b.booking_id)

@@ -11,6 +11,7 @@ import { setStep, resetBooking, loadResubmitDraft, isBookingDraftDirty } from '@
 import { bookingService } from '@/lib/services/client/booking.service'
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import { bookingToResubmitDraft, isAwaitingResubmit, isEditablePending, isFinalRejection, MAX_RESUBMISSIONS } from '@/lib/booking-resubmit'
+import { rejectionFieldList } from '@/lib/booking-rejection-fields'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { appToast } from '@/lib/toast'
 import { loadDraftFiles, saveDraftFiles, forgetBookingDraftNow } from '@/lib/store/booking-draft'
@@ -322,6 +323,16 @@ export default function BookingWizard() {
                 {resubmit.rejectionReason.trim()}
               </p>
             )}
+            {(resubmit.rejectionFields?.length ?? 0) > 0 && (
+              <p className="booking-text text-xs lg:text-sm text-white/85">
+                Please correct: <span className="font-bold text-white">{rejectionFieldList(resubmit.rejectionFields)}</span>.
+                {' '}The other details are locked and copied as they are.
+                {resubmit.scheduleReopened && ' The original pickup date and time can no longer be booked, so they are open too.'}
+              </p>
+            )}
+            <p className="booking-text text-[11px] lg:text-xs text-white/60">
+              Resubmitting sends this as a new booking with a new number; {resubmit.reference ?? 'the rejected one'} stays cancelled.
+            </p>
           </div>
         </div>
       )}

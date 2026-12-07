@@ -122,6 +122,9 @@ import { TruncatedText } from '@/components/ui/TruncatedText'
 import { ORDER_LABELS, isReversed, orderField, orderRules, reverseParam, withoutOrder } from '@/lib/table-order'
 import { Tip } from '@/components/ui/tooltip'
 import { formatSize } from '@/lib/cargo/units'
+import RejectionFieldPicker from '@/components/transactions/RejectionFieldPicker'
+import { rejectionFieldList, rejectionFieldsOf, type RejectionField } from '@/lib/booking-rejection-fields'
+import { resubmittedAs, resubmittedFrom } from '@/lib/booking-resubmit'
 
 const BOOKING_STATUSES: AdminBookingLifecycleStatus[] = [
   'pending',
@@ -172,6 +175,7 @@ type DetailWithExtra = BookingDetail & {
   ops_status?:        'pending' | 'assigned' | null
   // The GM's remarks when a booking was not approved.
   rejection_reason?:  string | null
+  cancelled_by?:      string | null
   blowbagets_check?:  BlowbagetsCheck | null
   // Milestone times for the progress steps (older backends leave them out).
   gm_reviewed_at?:    string | null
@@ -1197,6 +1201,8 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   const [deleteBusy, setDeleteBusy]       = useState(false)
   const [approveModalOpen, setApproveModalOpen] = useState(false)
   const [rejectModalOpen, setRejectModalOpen]   = useState(false)
+  // The parts the client has to correct, ticked in the reject pop-up.
+  const [rejectFields, setRejectFields]         = useState<RejectionField[]>([])
   const [pendingReject, setPendingReject]       = useState(false)
 
   const [drivers, setDrivers]             = useState<DriverUser[]>([])
@@ -1875,7 +1881,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
       // The administrator's own decision: their remarks are stored on the
       // booking and sent to the client, and the record shows they made the call
       // (not the GM, who may never have seen it).
-      await bookingService.updateBookingStatusAdmin(selectedId, 'cancelled', remarks, undefined, d?.review_version)
+      await bookingService.updateBookingStatusAdmin(selectedId, 'cancelled', remarks, undefined, d?.review_version, rejectFields)
       mergeListRow(selectedId, { status: 'cancelled' })
       await refreshDetail(selectedId)
       appToast.success('Booking rejected.', { action: 'booking-status', entityId: selectedId })
@@ -1902,7 +1908,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
       const expected_version = d?.review_version ?? undefined
       await bookingService.gmReview(selectedId, decision === 'approved'
         ? { gm_status: decision, approval_remarks: remarks, expected_version }
-        : { gm_status: decision, rejection_reason: remarks, expected_version })
+        : { gm_status: decision, rejection_reason: remarks, rejection_fields: rejectFields, expected_version })
       await refreshAfterAction()
       appToast.success(decision === 'approved' ? 'Approved — sent to the Operations Manager.' : 'Booking rejected.', { action: 'gm-review', entityId: selectedId })
     } catch (e) {
@@ -2119,7 +2125,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
   if (detail && showStageActions) {
     progressActions.approval = (
       <fieldset disabled={bookingReadOnly} className="flex flex-wrap gap-2.5 min-w-0 border-0 p-0 m-0">
-        <button type="button" disabled={pendingStatus || pendingReject} onClick={() => setRejectModalOpen(true)}
+        <button type="button" disabled={pendingStatus || pendingReject} onClick={() => { setRejectFields([]); setRejectModalOpen(true) }}
           {...writeAccess(canEdit)} className={stepButton}
           style={{ background: '#3a0d0d', borderColor: PALETTE.red, color: PALETTE.red }}>
           {pendingReject ? 'Rejecting…' : 'Reject'}
@@ -2204,7 +2210,7 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
         // and the admin status endpoint both store them and send them on to the
         // client with the rejection notification.
         description={
-          'This booking will be rejected and the client notified. Your remarks are sent to them, so explain why it was not approved.' +
+          'This booking will be rejected and stays cancelled; the client is notified with your remarks. If they resubmit, it comes back as a new booking with only the parts you tick open to change.' +
           // The client's last chance was used: this rejection is final (no resubmit, no cancel).
           (detail && resubmissionsOf(detail) >= MAX_RESUBMISSIONS
             ? ` It was already resubmitted ${MAX_RESUBMISSIONS} times, so this rejection is final: the client cannot resubmit it again and would have to make a new booking.`
@@ -2214,11 +2220,14 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
         remarksPlaceholder="e.g. Incomplete documents, route not serviceable, margin below threshold…"
         confirmLabel="Reject"
         cancelLabel="Go back"
+        confirmDisabled={rejectFields.length === 0}
         onConfirm={confirmReject}
         onCancel={() => setRejectModalOpen(false)}
         disableBackdropClose={pendingReject}
         busy={pendingReject}
-      />
+      >
+        <RejectionFieldPicker value={rejectFields} onChange={setRejectFields} disabled={pendingReject} />
+      </RemarksModal>
 
       <ReusableModal
         open={confirmAssign}
@@ -2661,17 +2670,37 @@ export default function BookingManagementView({ roleView = 'admin' }: BookingMan
 
                         {/* Approve / Reject live in the progress step at the top (2026-11-24). */}
 
-                        {/* The GM's remarks on a rejected booking. */}
-                        {d?.gm_status === 'rejected' && d?.rejection_reason && (
+                        {/* The remarks on a rejected booking, what was marked for
+                            correction, and the new booking it was resubmitted as. */}
+                        {String(d?.status) === 'cancelled' && (d?.gm_status === 'rejected' || !!d?.cancelled_by) && d?.rejection_reason && (
                           <div
-                            className="rounded-[10px] border px-3 py-2"
+                            className="rounded-[10px] border px-3 py-2 space-y-1"
                             style={{ borderColor: 'rgba(246,38,38,0.30)', background: 'rgba(246,38,38,0.08)' }}
                           >
-                            <p className="text-xs font-bold uppercase text-[#f62626]/80 mb-1">
-                              Rejected by the General Manager
+                            <p className="text-xs font-bold uppercase text-[#f62626]/80">
+                              {d.gm_status === 'rejected' ? 'Rejected by the General Manager' : 'Rejected'}
                             </p>
                             <p className="text-sm text-white/75 leading-snug">{d.rejection_reason}</p>
+                            {(rejectionFieldsOf(detail)?.length ?? 0) > 0 && (
+                              <p className="text-xs text-white/60">To correct: {rejectionFieldList(rejectionFieldsOf(detail))}</p>
+                            )}
+                            {resubmittedAs(detail) && (
+                              <p className="text-xs text-white/60">
+                                Resubmitted by the client as booking{' '}
+                                <Link className="text-[#4df9ed] underline" href={bookingQuery({ booking_id: resubmittedAs(detail)!.id, reference_number: resubmittedAs(detail)!.reference })}>
+                                  {resubmittedAs(detail)!.reference ?? 'the new booking'}
+                                </Link>
+                              </p>
+                            )}
                           </div>
+                        )}
+                        {resubmittedFrom(detail) && (
+                          <p className="text-xs text-white/60">
+                            Resubmitted in place of rejected booking{' '}
+                            <Link className="text-[#4df9ed] underline" href={bookingQuery({ booking_id: resubmittedFrom(detail)!.id, reference_number: resubmittedFrom(detail)!.reference })}>
+                              {resubmittedFrom(detail)!.reference ?? 'the rejected booking'}
+                            </Link>
+                          </p>
                         )}
 
                         {/* Inspection recorded against the booking itself, on records

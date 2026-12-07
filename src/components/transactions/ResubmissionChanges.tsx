@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, Clock, FileText, GitCompare, Loader2 } from 'lucide-react'
 
 import { bookingService, type BookingRevision, type BookingSnapshot } from '@/lib/services/client/booking.service'
+import { rejectionFieldList } from '@/lib/booking-rejection-fields'
 import { useLiveTable } from '@/lib/hooks/useLiveTable'
 import { getApiErrorMessage } from '@/lib/api-error'
 import { roleLabel } from '@/lib/roles'
@@ -270,7 +271,15 @@ function BookingRevisions({ revisions }: { revisions: BookingRevision[] }) {
             {b.rejection_reason && (
               <p>Remarks: <span className="text-white break-words">{b.rejection_reason}</span></p>
             )}
+            {(b.rejection_fields?.length ?? 0) > 0 && (
+              <p>To correct: <span className="text-white">{rejectionFieldList(b.rejection_fields)}</span></p>
+            )}
           </div>
+        )}
+        {rev.before_reference && rev.after_reference && rev.before_reference !== rev.after_reference && (
+          <p className="mt-1 text-xs text-[#818181]">
+            Rejected booking {rev.before_reference} was resubmitted as {rev.after_reference}.
+          </p>
         )}
       </div>
 
@@ -344,6 +353,12 @@ function Revision({ rev }: { rev: BookingRevision }) {
           <span className="font-semibold">Rejected{rejectedBy ? ` by the ${rejectedBy}` : ''}</span>
           {b.rejected_at ? ` · ${formatDateTime(b.rejected_at)}` : ''}
           {b.rejection_reason ? <><br /><span className="font-semibold">Remarks:</span> {b.rejection_reason}</> : null}
+          {(b.rejection_fields?.length ?? 0) > 0 ? <><br /><span className="font-semibold">To correct:</span> {rejectionFieldList(b.rejection_fields)}</> : null}
+        </p>
+      )}
+      {rev.before_reference && rev.after_reference && rev.before_reference !== rev.after_reference && (
+        <p className="text-[11px]" style={{ color: MUTED }}>
+          Rejected booking {rev.before_reference} was resubmitted as {rev.after_reference}.
         </p>
       )}
 

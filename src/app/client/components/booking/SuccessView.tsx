@@ -41,12 +41,12 @@ export default function SuccessView({
           {edited
             ? 'Your changes were saved. The booking is still waiting for approval.'
             : resubmitted
-            ? 'Your corrected booking was sent back to 8338 for review.'
+            ? 'Your corrected booking was sent to 8338 for review as a new booking. The rejected one stays cancelled.'
             : 'Your shipment has been scheduled successfully.'}
         </p>
         {bookingReference && (
           <p className="ff-sc booking-text text-[var(--color-cyan)] text-sm lg:text-lg mt-2">
-            Reference Number: {bookingReference}
+            {resubmitted ? 'New Reference Number' : 'Reference Number'}: {bookingReference}
           </p>
         )}
       </motion.div>

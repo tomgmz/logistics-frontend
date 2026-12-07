@@ -4,7 +4,7 @@ import { motion, Variants, AnimatePresence } from 'framer-motion'
 import { useCallback, useState, useRef, useEffect, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Plus, X, Check, Info, File,
+  Plus, X, Check, Info, File, Lock, AlertTriangle,
 } from 'lucide-react'
 import { useBookingStore } from '@/lib/store/booking.store'
 import {
@@ -23,6 +23,7 @@ import {
 import type { CargoMode, DimensionUnit, ItemGroup, WeightUnit } from '@/lib/store/booking.store'
 import { CM_PER_UNIT, DIMENSION_UNIT_NAME as UNIT_NAME, toCm } from '@/lib/cargo/units'
 import { documentName, draftFingerprint } from '@/lib/booking-resubmit'
+import type { RejectionField } from '@/lib/booking-rejection-fields'
 
 // Stable empty list, so the selector below does not hand back a new array
 // (and re-render) on every store change.
@@ -483,6 +484,16 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
   // Correcting a rejected booking: nothing to resubmit until something changed.
   const resubmitBaseline = useBookingStore((s) => s.resubmit?.baseline ?? null)
   const resubmitMode     = useBookingStore((s) => s.resubmit?.mode ?? 'resubmit')
+  // Resubmitting after a rejection: only the parts it marked wrong can change
+  // (user 2026-12-07). null = all (a new booking, an edit while pending, an
+  // older rejection).
+  const editable         = useBookingStore((s) => (s.resubmit && s.resubmit.mode !== 'edit' ? s.resubmit.editable ?? null : null))
+  const markedWrong      = useBookingStore((s) => (s.resubmit && s.resubmit.mode !== 'edit' ? s.resubmit.rejectionFields ?? null : null))
+  const locked  = (f: RejectionField) => !!editable && !editable.includes(f)
+  const flagged = (f: RejectionField) => !!markedWrong?.includes(f)
+  // A new drop-off needs its cargo, and removing one drops its cargo: the
+  // number of drop-offs changes only when both are open.
+  const dropoffCountLocked = locked('dropoffs') || locked('cargo')
   const pickupLat        = useBookingStore((s) => s.pickupLat)
   const pickupLng        = useBookingStore((s) => s.pickupLng)
   const dropoffCoords    = useBookingStore((s) => s.dropoffCoords)
@@ -903,23 +914,27 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
             <SectionHeader icon={<FormIcon name="transit-schedule.svg" size={22} />} title="Transit Schedule" />
 
             <div className="flex flex-col gap-1">
-              <span className="ff-sc booking-text text-xs">Date<Req /></span>
-              <DatePickerPopup
-                value={date}
-                onChange={(v) => { touchField('date'); setDate(v) }}
-                hasError={!!errors.schedule?.date}
-                errorMsg={errors.schedule?.date}
-              />
+              <span className="ff-sc booking-text text-xs">Date<Req />{flagged('pickup_date') && <CorrectThisTag />}</span>
+              <LockedArea locked={locked('pickup_date')}>
+                <DatePickerPopup
+                  value={date}
+                  onChange={(v) => { touchField('date'); setDate(v) }}
+                  hasError={!!errors.schedule?.date}
+                  errorMsg={errors.schedule?.date}
+                />
+              </LockedArea>
             </div>
 
             <div className="flex flex-col gap-1">
-              <span className="ff-sc booking-text text-xs">Time<Req /></span>
-              <TimePickerPopup
-                value={time}
-                onChange={(v) => { touchField('time'); setTime(v) }}
-                hasError={!!errors.schedule?.time}
-                errorMsg={errors.schedule?.time}
-              />
+              <span className="ff-sc booking-text text-xs">Time<Req />{flagged('pickup_time') && <CorrectThisTag />}</span>
+              <LockedArea locked={locked('pickup_time')}>
+                <TimePickerPopup
+                  value={time}
+                  onChange={(v) => { touchField('time'); setTime(v) }}
+                  hasError={!!errors.schedule?.time}
+                  errorMsg={errors.schedule?.time}
+                />
+              </LockedArea>
             </div>
           </motion.div>
 
@@ -929,15 +944,18 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
             <div className="flex items-center">
               <SectionHeader icon={<FormIcon name="pickup-point.png" size={22} />} title="Pick Up Point" />
               <Req />
+              {flagged('pickup_location') && <CorrectThisTag />}
             </div>
-            <LocationField
-              value={pickup}
-              placeholder="Click to set on map"
-              hasError={!!errors.route?.pickup}
-              errorMsg={errors.route?.pickup}
-              pin="pickup"
-              onClick={() => setMapTarget({ kind: 'pickup' })}
-            />
+            <LockedArea locked={locked('pickup_location')}>
+              <LocationField
+                value={pickup}
+                placeholder="Click to set on map"
+                hasError={!!errors.route?.pickup}
+                errorMsg={errors.route?.pickup}
+                pin="pickup"
+                onClick={() => setMapTarget({ kind: 'pickup' })}
+              />
+            </LockedArea>
           </motion.div>
 
           <motion.div variants={fadeUp}
@@ -946,7 +964,9 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
             <div className="flex items-center">
               <SectionHeader icon={<FormIcon name="dropoff-point.png" size={22} />} title="Drop Off Point" />
               <Req />
+              {flagged('dropoffs') && <CorrectThisTag />}
             </div>
+            <LockedArea locked={locked('dropoffs')}>
             <div className="flex flex-col gap-2 mt-1">
               {dropoffs.map((d, i) => (
                 <div key={i} className="flex items-center gap-2">
@@ -965,7 +985,7 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
                       </p>
                     )}
                   </div>
-                  {i > 0 && (
+                  {i > 0 && !dropoffCountLocked && (
                     <button
                       type="button"
                       aria-label={`Remove drop-off ${i + 1}`}
@@ -977,22 +997,32 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
                   )}
                 </div>
               ))}
-              {dropoffs.length < 3 && (
+              {dropoffs.length < 3 && !dropoffCountLocked && (
                 <button onClick={handleAddDropoff}
                   className="flex items-center gap-1 text-[var(--color-cyan)] ff-sc booking-text
                              text-xs mt-1 hover:opacity-80 transition-opacity cursor-pointer w-fit">
                   <Plus size={13} /> Add drop-off
                 </button>
               )}
+              {dropoffCountLocked && !locked('dropoffs') && (
+                <p className="ff-sc booking-text text-[11px] text-white/55">
+                  You can change the addresses. Adding or removing a drop-off is not open, because the cargo was not marked for correction.
+                </p>
+              )}
             </div>
+            </LockedArea>
           </motion.div>
         </motion.div>
 
+        <LockedArea locked={locked('cargo')}>
         <motion.div variants={fadeUp} initial="hidden" animate="show"
           className={`${PANEL_CLS} p-4 flex flex-col gap-4`}
         >
           <div className="flex items-start justify-between gap-3">
-            <SectionHeader icon={<FormIcon name="cargo-capacity.svg" size={22} />} title="Product & Cargo Capacity" />
+            <div className="flex flex-wrap items-center">
+              <SectionHeader icon={<FormIcon name="cargo-capacity.svg" size={22} />} title="Product & Cargo Capacity" />
+              {flagged('cargo') && <CorrectThisTag />}
+            </div>
             {/* shadcn Hover Card: opens on hover and keyboard focus. A hover card never opens on
                 touch, so a tap (or Enter) toggles it too; a tap outside or Escape closes it. */}
             <HoverCard open={infoOpen} onOpenChange={setInfoOpen} openDelay={100} closeDelay={150}>
@@ -1354,11 +1384,16 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
             </AnimatePresence>
           </div>
         </motion.div>
+        </LockedArea>
 
+        <LockedArea locked={locked('documents')}>
         <motion.div variants={fadeUp} initial="hidden" animate="show"
           className={`${PANEL_CLS} p-4 flex flex-col gap-4`}
         >
-          <SectionHeader icon={<FormIcon name="transaction-summary.svg" size={20} />} title="Transaction Summary" />
+          <div className="flex flex-wrap items-center">
+            <SectionHeader icon={<FormIcon name="transaction-summary.svg" size={20} />} title="Transaction Summary" />
+            {flagged('documents') && <CorrectThisTag />}
+          </div>
 
           <p className="ff-sc booking-text text-sm text-white/80">
             Upload your transaction summary here — files will be attached when your booking is confirmed.
@@ -1483,6 +1518,7 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
             </p>
           )}
         </motion.div>
+        </LockedArea>
 
         <motion.div variants={fadeUp} initial="hidden" animate="show"
           className={`${PANEL_CLS} p-5 flex flex-col gap-3 border-t-[3px] border-t-[var(--color-cyan)]`}
@@ -1548,7 +1584,7 @@ export default function StepBookingDetails({ onNext, onBack, files, onFilesChang
           {onBack && <WizBtn onClick={onBack} variant="back">BACK</WizBtn>}
           {unchanged ? (
             <p className="ff-sc booking-text text-xs text-white/50 text-right">
-              {resubmitMode === 'edit' ? 'Change a booking detail first; nothing has changed yet.' : 'Change the booking details to address the rejection before resubmitting.'}
+              {resubmitMode === 'edit' ? 'Change a booking detail first; nothing has changed yet.' : (markedWrong?.length ? 'Correct the details marked "Correct this" before resubmitting.' : 'Change the booking details to address the rejection before resubmitting.')}
             </p>
           ) : stillNeeded.length > 0 && (
             <p className="ff-sc booking-text min-w-0 flex-1 text-xs text-white/50 text-right" aria-live="polite">
@@ -1843,6 +1879,34 @@ function ProductFieldsRow({
       />
 
     </div>
+  )
+}
+
+/**
+ * A part of the form the client may not change in this resubmission: shown,
+ * greyed and unreachable (inert, plus pointer-events-none for an iOS older than
+ * 15.5 without inert). The server copies these parts from the rejected booking
+ * whatever is sent, so this is the visible half of the lock.
+ */
+function LockedArea({ locked, children }: { locked: boolean; children: React.ReactNode }) {
+  if (!locked) return <>{children}</>
+  return (
+    <div aria-disabled="true">
+      <div inert className="opacity-50 pointer-events-none select-none">{children}</div>
+      <p className="ff-sc booking-text mt-1.5 flex items-center gap-1 text-[11px] text-white/55">
+        <Lock size={11} className="shrink-0" /> Locked: not marked for correction
+      </p>
+    </div>
+  )
+}
+
+/** The rejection marked this part as wrong: the client is asked to correct it. */
+function CorrectThisTag() {
+  return (
+    <span className="ff-sc booking-text ml-2 inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+      style={{ background: 'rgba(255,234,0,0.14)', color: '#ffea00' }}>
+      <AlertTriangle size={10} /> Correct this
+    </span>
   )
 }
 

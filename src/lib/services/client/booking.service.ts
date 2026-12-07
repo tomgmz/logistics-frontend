@@ -302,11 +302,14 @@ export const bookingService = {
     // The booking's review_version as this screen shows it. Required to approve
     // or reject a pending booking: the server refuses (409) when it moved.
     expectedVersion?: number | null,
+    // What the client has to correct; required to reject a pending booking.
+    rejectionFields?: readonly string[],
   ) => {
     await initCsrf()
     return patch<unknown>(`/booking/${bookingId}/status`, {
       status,
       ...(rejectionReason?.trim() && { rejection_reason: rejectionReason.trim() }),
+      ...(rejectionFields?.length && { rejection_fields: rejectionFields }),
       ...(approvalRemarks?.trim() && { approval_remarks: approvalRemarks.trim() }),
       ...(typeof expectedVersion === 'number' && { expected_version: expectedVersion }),
     })
@@ -323,7 +326,7 @@ export const bookingService = {
   gmReview: async (
     bookingId: string,
     // expected_version: the booking's review_version as the screen shows it.
-    payload: { gm_status: 'approved' | 'rejected'; rejection_reason?: string; approval_remarks?: string; expected_version?: number },
+    payload: { gm_status: 'approved' | 'rejected'; rejection_reason?: string; rejection_fields?: readonly string[]; approval_remarks?: string; expected_version?: number },
   ) => {
     await initCsrf()
     return patch<unknown>(`/booking/${bookingId}/gm-review`, payload)
@@ -409,6 +412,8 @@ export interface BookingSnapshot {
   non_stackable_cargo?:    boolean | null
   transaction_documents?:  string[] | null
   gm_status?:              string | null
+  /** The parts the rejection marked wrong (before side; since 2026-12-07). */
+  rejection_fields?:       string[] | null
   rejection_reason?:       string | null
   rejected_role?:          string | null
   rejected_at?:            string | null
@@ -422,4 +427,7 @@ export interface BookingRevision {
   before_snapshot: BookingSnapshot
   after_snapshot:  BookingSnapshot
   created_at:      string
+  /** Since 2026-12-07 a resubmission is a new booking: the rejected one and the new one. */
+  before_reference?: string | null
+  after_reference?:  string | null
 }

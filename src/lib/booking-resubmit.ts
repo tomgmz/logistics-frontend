@@ -1,18 +1,39 @@
 import type { BookingWithRelations } from '@/lib/types/booking-relations'
 import { makeDefaultGroup, type DropoffSection, type ItemGroup } from '@/lib/store/booking.store'
 import { dimensionUnit, fromCm } from '@/lib/cargo/units'
+import { editableAfterRejection, rejectionFieldsOf, type RejectionField } from '@/lib/booking-rejection-fields'
 
 /**
- * Whether a booking is an 8338 rejection the client has not closed: turned
- * down by the General Manager or cancelled by the Company Administrator, never
- * crewed. Mirrors the backend's `isRejectedByUs`. The rejection notice shows
- * for all of these; the buttons only while `isAwaitingResubmit`.
+ * Whether a booking is an 8338 rejection: turned down by the General Manager or
+ * cancelled by the Company Administrator, never crewed. It stays cancelled for
+ * good; resubmitting makes a new booking (user 2026-12-07).
  */
-export function isOpenRejection(b: BookingWithRelations): boolean {
+export function isRejectionByUs(b: BookingWithRelations): boolean {
   return String(b.status).toLowerCase() === 'cancelled'
-    && !b.client_closed_at
     && b.ops_status !== 'assigned'
     && (b.gm_status === 'rejected' || !!b.cancelled_by)
+}
+
+/** The new booking a rejected one was resubmitted as (id and reference), if any. */
+export function resubmittedAs(b: object): { id: string; reference: string | null } | null {
+  const x = b as { resubmitted_as?: string | null; resubmitted_as_reference?: string | null }
+  return x.resubmitted_as ? { id: x.resubmitted_as, reference: x.resubmitted_as_reference ?? null } : null
+}
+
+/** The rejected booking this one was resubmitted from (id and reference), if any. */
+export function resubmittedFrom(b: object): { id: string; reference: string | null } | null {
+  const x = b as { resubmitted_from?: string | null; resubmitted_from_reference?: string | null }
+  return x.resubmitted_from ? { id: x.resubmitted_from, reference: x.resubmitted_from_reference ?? null } : null
+}
+
+/**
+ * Whether a booking is an 8338 rejection the client has not acted on yet: not
+ * closed and not resubmitted. Mirrors the backend's
+ * `isAwaitingClientAfterRejection`. The rejection notice shows for all of
+ * these; the buttons only while `isAwaitingResubmit`.
+ */
+export function isOpenRejection(b: BookingWithRelations): boolean {
+  return isRejectionByUs(b) && !b.client_closed_at && !resubmittedAs(b)
 }
 
 /** How many times one booking can be corrected and resubmitted (server: MAX_RESUBMISSIONS). */
@@ -56,6 +77,12 @@ export interface ResubmitDraft {
   bookingId:        string
   reference:        string | null
   rejectionReason:  string | null
+  /** What the rejection marked wrong; null = all (older rejection) or an edit. */
+  rejectionFields:  RejectionField[] | null
+  /** The parts the client may change; null = all (an edit while pending). */
+  editable:         RejectionField[] | null
+  /** Date and time are open only because the old ones can no longer be booked. */
+  scheduleReopened: boolean
   existingDocuments: string[]
   date:             string
   time:             string
@@ -157,11 +184,15 @@ export function bookingToResubmitDraft(b: BookingWithRelations, mode: 'resubmit'
     groups:       groupsByIndex.get(i) ?? [makeDefaultGroup()],
   }))
 
+  const open = mode === 'edit' ? null : editableAfterRejection(b)
   return {
     mode,
     bookingId:         b.booking_id,
     reference:         b.reference_number ?? null,
     rejectionReason:   mode === 'edit' ? null : (b.rejection_reason as string | null | undefined) ?? null,
+    rejectionFields:   mode === 'edit' ? null : rejectionFieldsOf(b),
+    editable:          open?.fields ?? null,
+    scheduleReopened:  open?.scheduleReopened ?? false,
     existingDocuments: ((b.transaction_documents as string[] | null | undefined) ?? []).filter(Boolean),
     date:              String(b.schedule_date ?? '').slice(0, 10),
     time:              String(b.call_time ?? '').slice(0, 5),
