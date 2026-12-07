@@ -392,7 +392,7 @@ export default function AdministratorManagementView({ archive }: {
   const rolePick     = showArchived ? statusFilter.find((r) => r.field === 'role')?.value ?? null : null
   const isResetsTab = section === 'password-resets'
   // Clients & Drivers: the Company Admin's directory in IT Administrator mode
-  // (status, restore and vendor passkey access; no add or edit).
+  // (add, status, restore and vendor passkey access; no edit).
   const isPeopleTab = section === 'people'
 
   // Seeded once on mount so the tab can show a badge before anyone opens it -

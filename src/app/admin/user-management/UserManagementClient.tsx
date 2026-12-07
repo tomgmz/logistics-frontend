@@ -55,7 +55,9 @@ type UserMgmtTab = Extract<UserTab, 'clients' | 'drivers'>
  * since 2026-10-24 the IT Administrator owns their account status (Activate,
  * Deactivate, Archive, Restore), vendor drivers' passkey access, and every
  * password reset. The IT Administrator's "Clients & Drivers" tab is this same
- * table in 'it-admin' mode: status and access actions only, no add or edit.
+ * table in 'it-admin' mode: status and access actions, and since 2026-12-07
+ * adding clients and drivers and editing their details too (same form, same
+ * type picker).
  */
 export type UserManagementMode = 'company-admin' | 'it-admin'
 //
@@ -247,9 +249,7 @@ function RowMenu({ user, mode, onView, onEdit, onStatusChange, security, lockedB
 
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the account read-only' },
-    ...(!itMode
-      ? [{ label: 'Edit Details', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(access.canEdit) }]
-      : []),
+    { label: 'Edit Details', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(access.canEdit) },
     ...(itMode
       ? statusActionsFor(user).map((a) => ({
           label: a.label, icon: a.icon, tone: a.tone, section: 'Account', description: a.description,
@@ -304,7 +304,7 @@ function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, sec
 }) {
   const { canEdit } = useModuleAccess()
   // The passkey link and the account status are the IT Administrator's;
-  // editing the driver's details stays with the Company Administrator.
+  // both administrators edit the driver's details.
   const itMode = mode === 'it-admin'
   if (lockedBy) return <LockedRow holder={lockedBy} onView={onView} />
 
@@ -340,9 +340,7 @@ function VendorRowMenu({ user, mode, onDone, onView, onEdit, onStatusChange, sec
 
   const actions: RowAction[] = [
     { label: 'View Details', icon: <Eye size={15} />, onSelect: onView, section: 'Details', description: 'Open the driver read-only' },
-    ...(!itMode
-      ? [{ label: 'Edit Details', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(canEdit) }]
-      : []),
+    { label: 'Edit Details', icon: <Pencil size={15} />, onSelect: onEdit, section: 'Details', description: 'Change their details', ...gated(canEdit) },
     ...accessActions,
   ]
   return <RowActionMenu actions={actions} heading={displayName(user)} subheading={user.drivers?.vendor_name || user.email} iconSize={18} />
@@ -370,7 +368,7 @@ function TableSkeleton({ cols, rows }: { cols: number; rows: number }) {
   )
 }
 
-function EmptyState({ tab, onAdd, showAdd, canAdd, archived = false, filtered, onClear }: { tab: TabValue; onAdd: () => void; showAdd: boolean; canAdd: boolean; archived?: boolean; filtered: boolean; onClear: () => void }) {
+function EmptyState({ tab, onAdd, canAdd, archived = false, filtered, onClear }: { tab: TabValue; onAdd: () => void; canAdd: boolean; archived?: boolean; filtered: boolean; onClear: () => void }) {
   const noun = tab === 'all' ? 'users' : ACCOUNT_NOUN[tab].toLowerCase() + 's'
   return (
     <TableEmptyState
@@ -385,7 +383,7 @@ function EmptyState({ tab, onAdd, showAdd, canAdd, archived = false, filtered, o
         : tab === 'vendor-drivers'
         ? 'Add one here, then pick them in Booking Management for a vendor-supplied delivery.'
         : `${noun.charAt(0).toUpperCase() + noun.slice(1)} appear here once they are added.`}
-      action={tab !== 'all' && showAdd && !archived && (
+      action={tab !== 'all' && !archived && (
         <button
           onClick={onAdd}
           {...writeAccess(canAdd)}
@@ -818,8 +816,6 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
     setShowForm(true)
   }
 
-  const newAccountTypes = itMode ? [] : NEW_ACCOUNT_TYPES
-
 
   const colCount = HEADERS[activeTab].length + 1
 
@@ -837,8 +833,8 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
             {!archive && sectionTabs}
 
             {/* The table format's filter row (Figma 3234:1482): search, the
-                All Users / Clients / Drivers / Archived switch, Filters, Refresh, and Add User at the far right. The IT
-                Administrator adds nobody here. */}
+                All Users / Clients / Drivers / Archived switch, Filters, Refresh, and Add User at the far right, for
+                the IT Administrator too (2026-12-07). */}
             <FilterBar
               layout="split"
               // Names exactly what the server searches (user-directory.service.ts).
@@ -846,7 +842,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
               fields={[...filterDefs, orderField(ORDER_LABELS.name)]}
               values={[...filters, ...orderRules(reverse)]}
               onChange={(v) => { applyFilters(withoutOrder(v)); setReverse(isReversed(v)) }}
-              trailing={!itMode && !archive && (
+              trailing={!archive && (
                 <Button size="toolbar" color="accent" iconLeading={UserPlusIcon} onClick={openCreate} {...writeAccess(access.canCreate)}>
                   {addLabel}
                 </Button>
@@ -975,7 +971,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
                   sticky left-0 keeps it in view on phones, where the table scrolls sideways. */}
               {!(loading || fetching) && users.length === 0 && (
                 <EmptyState
-                  tab={activeTab} onAdd={openCreate} showAdd={!itMode} canAdd={access.canCreate} archived={showArchived}
+                  tab={activeTab} onAdd={openCreate} canAdd={access.canCreate} archived={showArchived}
                   // The tab picks which list (and its columns), so it stays.
                   filtered={!!search || filters.length > 0}
                   onClear={() => { setSearchInput(''); setSearch(''); applyFilters([]); setReverse(false) }}
@@ -997,10 +993,10 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
           user={editUser}
           driverSource={formDriverSource}
           startInView={formViewOnly}
-          // Same rule as the row menu: the IT Administrator views only, and Read
-          // Only sees it disabled. From All Users, only a record opened with Edit
+          // Same rule as the row menu: Read Only sees it disabled (the IT
+          // Administrator is never Read Only). From All Users, only a record opened with Edit
           // (read in full by openEdit) can switch to editing; View has the bare row.
-          canEdit={!itMode && (activeTab !== 'all' || !formViewOnly) && editUser?.status !== 'archived'}
+          canEdit={(activeTab !== 'all' || !formViewOnly) && editUser?.status !== 'archived'}
           editDisabled={!access.canEdit}
           lockedBy={editUser ? userLocks.get(editUser.user_id) : undefined}
           onClose={() => setShowForm(false)}
@@ -1016,7 +1012,7 @@ export default function UserManagementClient({ mode = 'company-admin', sectionTa
 
       <AccountTypePicker
         open={showTypePicker}
-        options={newAccountTypes}
+        options={NEW_ACCOUNT_TYPES}
         onPick={createAccount}
         onClose={() => setShowTypePicker(false)}
       />
